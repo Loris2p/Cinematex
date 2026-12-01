@@ -269,3 +269,131 @@ async fn firestore_http_error_maps_to_app_error_firestore() {
 
     handle.join().unwrap();
 }
+
+#[tokio::test]
+async fn array_union_sends_commit_with_append_missing_elements() {
+    let (base, handle) = spawn_mock_server(vec![MockResponse::ok_json(json!({
+        "commitTime": "2026-12-01T21:00:00Z"
+    }))]);
+
+    let mut client = authenticated_client(&base);
+    client
+        .array_union("media/m1", "allowed_profiles", &["p1", "p2"])
+        .await
+        .unwrap();
+
+    let reqs = handle.join().unwrap();
+    assert_eq!(reqs.len(), 1);
+    assert!(reqs[0].starts_with(
+        "POST /v1/projects/cinematex-test/databases/(default)/documents:commit HTTP/1.1"
+    ));
+    assert!(
+        reqs[0]
+            .to_ascii_lowercase()
+            .contains("authorization: bearer cached-id-token")
+    );
+
+    let body: serde_json::Value =
+        serde_json::from_str(reqs[0].split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    assert_eq!(
+        body,
+        json!({
+            "writes": [
+                {
+                    "transform": {
+                        "document": "projects/cinematex-test/databases/(default)/documents/media/m1",
+                        "fieldTransforms": [
+                            {
+                                "fieldPath": "allowed_profiles",
+                                "appendMissingElements": {
+                                    "values": [
+                                        { "stringValue": "p1" },
+                                        { "stringValue": "p2" }
+                                    ]
+                                }
+                            }
+                        ]
+                    }
+                }
+            ]
+        })
+    );
+}
+
+#[tokio::test]
+async fn array_remove_sends_commit_with_remove_all_from_array() {
+    let (base, handle) = spawn_mock_server(vec![MockResponse::ok_json(json!({
+        "commitTime": "2026-12-01T21:05:00Z"
+    }))]);
+
+    let mut client = authenticated_client(&base);
+    client
+        .array_remove("/media/m1", "allowed_profiles", &["p2"])
+        .await
+        .unwrap();
+
+    let reqs = handle.join().unwrap();
+    assert_eq!(reqs.len(), 1);
+    assert!(reqs[0].starts_with(
+        "POST /v1/projects/cinematex-test/databases/(default)/documents:commit HTTP/1.1"
+    ));
+
+    let body: serde_json::Value =
+        serde_json::from_str(reqs[0].split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    assert_eq!(
+        body,
+        json!({
+            "writes": [
+                {
+                    "transform": {
+                        "document": "projects/cinematex-test/databases/(default)/documents/media/m1",
+                        "fieldTransforms": [
+                            {
+                                "fieldPath": "allowed_profiles",
+                                "removeAllFromArray": {
+                                    "values": [
+                                        { "stringValue": "p2" }
+                                    ]
+                                }
+                            }
+                        ]
+                    }
+                }
+            ]
+        })
+    );
+}
+
+#[tokio::test]
+async fn array_transforms_skip_network_when_values_empty() {
+    let mut client = authenticated_client("http://127.0.0.1:1");
+    client
+        .array_union("media/m1", "allowed_profiles", &[])
+        .await
+        .unwrap();
+    client
+        .array_remove("media/m1", "allowed_profiles", &[])
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn array_union_propagates_firestore_http_error() {
+    let (base, handle) = spawn_mock_server(vec![MockResponse::status(
+        "403 Forbidden",
+        r#"{"error":{"code":403,"message":"Missing or insufficient permissions."}}"#,
+    )]);
+
+    let mut client = authenticated_client(&base);
+    let err = client
+        .array_union("media/m1", "allowed_profiles", &["p1"])
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        AppError::Firestore(msg)
+            if msg.contains("403") && msg.contains("Missing or insufficient permissions.")
+    ));
+
+    handle.join().unwrap();
+}

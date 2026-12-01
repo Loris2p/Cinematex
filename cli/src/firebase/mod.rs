@@ -1,7 +1,7 @@
 #[expect(dead_code)]
 pub mod firestore;
 mod firestore_client;
-
+mod firestore_transforms;
 use crate::config::{FirebaseSettings, HttpSettings};
 use crate::errors::{AppError, Result};
 use serde::de::DeserializeOwned;

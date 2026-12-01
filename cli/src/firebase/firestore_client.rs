@@ -1,6 +1,11 @@
 use super::firestore::{FirestoreDocument, FirestoreFields, FirestoreModel, ListDocumentsResponse};
 use super::{FirebaseClient, parse_firebase_response};
 use crate::errors::{AppError, Result};
+use crate::firebase::firestore::{FirestoreArrayValue, FirestoreValue};
+use crate::firebase::firestore_transforms::{
+    CommitRequest, CommitResponse, DocumentTransform, FieldTransform, FieldTransformOp,
+    FirestoreWrite,
+};
 use reqwest::StatusCode;
 impl FirebaseClient {
     fn firestore_url(&self, path: &str) -> String {
@@ -95,6 +100,86 @@ impl FirebaseClient {
             .send()
             .await?;
         parse_firebase_response::<FirestoreDocument>(res, AppError::Firestore).await
+    }
+    fn firestore_commit_url(&self) -> String {
+        format!(
+            "{}/v1/projects/{}/databases/(default)/documents:commit",
+            self.firestore_base_url, self.project_id
+        )
+    }
+    fn firestore_document_name(&self, doc_path: &str) -> String {
+        format!(
+            "projects/{}/databases/(default)/documents/{}",
+            self.project_id,
+            doc_path.trim_start_matches('/')
+        )
+    }
+    async fn commit_field_transforms(
+        &mut self,
+        doc_path: &str,
+        field_transforms: Vec<FieldTransform>,
+    ) -> Result<()> {
+        if field_transforms.is_empty() {
+            return Ok(());
+        }
+        let token = self.valid_id_token().await?.to_owned();
+        let cli = CommitRequest {
+            writes: vec![FirestoreWrite {
+                transform: DocumentTransform {
+                    document: self.firestore_document_name(doc_path),
+                    field_transforms,
+                },
+            }],
+        };
+        let resp = self
+            .http
+            .post(self.firestore_commit_url())
+            .bearer_auth(&token)
+            .json(&cli)
+            .send()
+            .await?;
+        parse_firebase_response::<CommitResponse>(resp, AppError::Firestore).await?;
+        Ok(())
+    }
+    pub async fn array_union(
+        &mut self,
+        doc_path: &str,
+        field: &str,
+        values: &[&str],
+    ) -> Result<()> {
+        if values.is_empty() {
+            return Ok(());
+        }
+        let array = FirestoreArrayValue {
+            values: values.iter().map(|&v| FirestoreValue::string(v)).collect(),
+        };
+        let op = FieldTransformOp::AppendMissingElements(array);
+        let transform = FieldTransform {
+            field_path: field.to_owned(),
+            op,
+        };
+        self.commit_field_transforms(doc_path, vec![transform])
+            .await
+    }
+    pub async fn array_remove(
+        &mut self,
+        doc_path: &str,
+        field: &str,
+        values: &[&str],
+    ) -> Result<()> {
+        if values.is_empty() {
+            return Ok(());
+        }
+        let array = FirestoreArrayValue {
+            values: values.iter().map(|&v| FirestoreValue::string(v)).collect(),
+        };
+        let op = FieldTransformOp::RemoveAllFromArray(array);
+        let transform = FieldTransform {
+            field_path: field.to_owned(),
+            op,
+        };
+        self.commit_field_transforms(doc_path, vec![transform])
+            .await
     }
 }
 
