@@ -1,0 +1,1449 @@
+openapi: 3.1.0
+info:
+  title: Cinematex — Data Contracts & External REST APIs
+  version: 0.1.0
+  description: |
+    Contrat de données unique et documentation des endpoints REST consommés par **Cinematex**.
+
+    Architecture et séparation stricte **Admin / Lecteur** :
+    - **`cli/` (Rust — Admin)** : consomme Freebox OS v16, TMDB v3, Firebase Auth et Cloud Firestore REST.
+    - **`app/` (Flutter / Dart — Lecteur)** : ne parle **jamais** à Freebox OS ni à TMDB ; consomme uniquement Firebase Auth, Cloud Firestore REST (selon `firestore.rules`) et le flux FTP local de la Freebox.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+
+servers:
+  - url: http://mafreebox.freebox.fr
+    description: Freebox OS v16 — LAN ou VPN WireGuard uniquement (Admin CLI)
+  - url: https://identitytoolkit.googleapis.com
+    description: Firebase Authentication REST (Admin CLI & App Lecteur)
+  - url: https://securetoken.googleapis.com
+    description: Firebase Secure Token REST (Admin CLI & App Lecteur)
+  - url: https://firestore.googleapis.com
+    description: Cloud Firestore REST v1 (Admin CLI & App Lecteur)
+  - url: https://api.themoviedb.org/3
+    description: TMDB API v3 (Admin CLI uniquement)
+
+tags:
+  - name: Freebox OS v16
+    description: Endpoints locaux Freebox OS v16 (Admin CLI uniquement — jamais appelés depuis l'app lecteur).
+  - name: Firebase Auth
+    description: Authentification Email/Mot de passe et renouvellement de session Firebase.
+  - name: Firestore REST
+    description: Collections partagées (`profiles`, `media`, `episodes`, `progress`, `requests`) et écritures atomiques.
+  - name: TMDB v3
+    description: Recherche et détails de films/séries sur TMDB v3 (Admin CLI uniquement).
+
+paths:
+  /api_version:
+    get:
+      tags:
+        - Freebox OS v16
+      summary: Récupérer la version de l'API Freebox OS
+      description: Permet de détecter dynamiquement la version majeure (ex. `16.1` → `/api/v16`) et le préfixe `api_base_url`.
+      operationId: getFreeboxApiVersion
+      servers:
+        - url: http://mafreebox.freebox.fr
+      responses:
+        "200":
+          description: Informations de version Freebox OS.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiVersionResponse"
+
+  /api/v{major}/login/authorize/:
+    post:
+      tags:
+        - Freebox OS v16
+      summary: Demander l'autorisation initiale d'une application
+      description: Lance la demande d'appairage qui doit être validée physiquement sur l'écran de la Freebox.
+      operationId: requestFreeboxAuthorization
+      servers:
+        - url: http://mafreebox.freebox.fr
+      parameters:
+        - $ref: "#/components/parameters/FreeboxMajorVersion"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FreeboxAuthorizeRequest"
+      responses:
+        "200":
+          description: "Enveloppe contenant `app_token` et `track_id` (ou une erreur Freebox si `success: false`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FreeboxAuthorizeEnvelope"
+
+  /api/v{major}/login/authorize/{track_id}:
+    get:
+      tags:
+        - Freebox OS v16
+      summary: Suivre le statut d'une demande d'autorisation
+      description: Endpoint interrogé en polling jusqu'à obtention de `granted` (ou `denied` / `timeout` / `unknown`).
+      operationId: getFreeboxAuthorizationStatus
+      servers:
+        - url: http://mafreebox.freebox.fr
+      parameters:
+        - $ref: "#/components/parameters/FreeboxMajorVersion"
+        - name: track_id
+          in: path
+          required: true
+          description: Identifiant de suivi retourné par `POST /login/authorize/`.
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: Statut courant de la demande d'autorisation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FreeboxAuthorizeStatusEnvelope"
+
+  /api/v{major}/login/:
+    get:
+      tags:
+        - Freebox OS v16
+      summary: Obtenir le challenge de connexion Freebox OS
+      description: Retourne le `challenge` nécessaire pour calculer `HMAC-SHA1(app_token, challenge)`.
+      operationId: getFreeboxLoginChallenge
+      servers:
+        - url: http://mafreebox.freebox.fr
+      parameters:
+        - $ref: "#/components/parameters/FreeboxMajorVersion"
+      responses:
+        "200":
+          description: Challenge cryptographique pour l'ouverture de session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FreeboxLoginEnvelope"
+
+  /api/v{major}/login/session/:
+    post:
+      tags:
+        - Freebox OS v16
+      summary: Ouvrir une session Freebox OS
+      description: Échange le `password` (`hex(HMAC-SHA1(app_token, challenge))`) contre un `session_token` à passer dans `X-Fbx-App-Auth`.
+      operationId: openFreeboxSession
+      servers:
+        - url: http://mafreebox.freebox.fr
+      parameters:
+        - $ref: "#/components/parameters/FreeboxMajorVersion"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FreeboxSessionRequest"
+      responses:
+        "200":
+          description: Session ouverte avec `session_token`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FreeboxSessionEnvelope"
+
+  /api/v{major}/fs/ls/{path_base64}:
+    get:
+      tags:
+        - Freebox OS v16
+      summary: Lister le contenu d'un dossier sur le disque Freebox
+      description: |
+        Liste les entrées d'un répertoire Freebox dont le chemin UTF-8 est encodé en Base64 standard.
+        Note : l'API Freebox inclut `.`, `..` et les fichiers `hidden: true` ; le client CLI les filtre après désérialisation.
+      operationId: listFreeboxDirectory
+      servers:
+        - url: http://mafreebox.freebox.fr
+      security:
+        - freeboxSession: []
+      parameters:
+        - $ref: "#/components/parameters/FreeboxMajorVersion"
+        - name: path_base64
+          in: path
+          required: true
+          description: Chemin du dossier encodé en Base64 standard (ex. `/Disque dur/Films`).
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Liste des fichiers et sous-dossiers encapsulée dans `result.entries`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FreeboxListDirEnvelope"
+
+  /v1/accounts:signInWithPassword:
+    post:
+      tags:
+        - Firebase Auth
+      summary: Authentifier un utilisateur Firebase (Email / Mot de passe)
+      description: Utilisé par le compte Admin (`cli/`) et le compte Client/Famille (`app/`).
+      operationId: firebaseSignIn
+      servers:
+        - url: https://identitytoolkit.googleapis.com
+      security:
+        - firebaseApiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FirebaseSignInRequest"
+      responses:
+        "200":
+          description: Jetons de session Firebase (`idToken` et `refreshToken`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirebaseSignInResponse"
+        "400":
+          description: Requête invalide ou identifiants refusés.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirebaseErrorEnvelope"
+        "401":
+          description: Authentification refusée.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirebaseErrorEnvelope"
+
+  /v1/token:
+    post:
+      tags:
+        - Firebase Auth
+      summary: Rafraîchir un `id_token` Firebase à partir d'un `refresh_token`
+      description: Échange le `refresh_token` stocké localement contre un `id_token` frais avant expiration.
+      operationId: firebaseRefreshToken
+      servers:
+        - url: https://securetoken.googleapis.com
+      security:
+        - firebaseApiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FirebaseRefreshTokenRequest"
+      responses:
+        "200":
+          description: Nouveaux jetons Firebase (champs en `snake_case`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirebaseRefreshTokenResponse"
+        "400":
+          description: Refresh token invalide ou expiré.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirebaseErrorEnvelope"
+        "401":
+          description: Requête non autorisée.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirebaseErrorEnvelope"
+
+  /v1/projects/{project_id}/databases/(default)/documents/{collection_id}:
+    get:
+      tags:
+        - Firestore REST
+      summary: Lister les documents d'une collection Firestore
+      description: |
+        Lit une collection racine (`profiles`, `media`, `progress`, `requests`) ou une sous-collection
+        (même format pour `media/{media_id}/episodes`). Les champs sont encodés en format typé `FirestoreValue`.
+      operationId: firestoreListDocuments
+      servers:
+        - url: https://firestore.googleapis.com
+      security:
+        - firebaseBearer: []
+      parameters:
+        - $ref: "#/components/parameters/FirebaseProjectId"
+        - name: collection_id
+          in: path
+          required: true
+          description: Nom de la collection (ou chemin de sous-collection relatif à `documents/`).
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Liste des documents Firestore (champ `documents` omis si la collection est vide).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirestoreListDocumentsResponse"
+        "403":
+          description: Accès refusé par `firestore.rules`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirebaseErrorEnvelope"
+    post:
+      tags:
+        - Firestore REST
+      summary: Créer un document Firestore avec identifiant généré automatiquement
+      operationId: firestoreCreateDocument
+      servers:
+        - url: https://firestore.googleapis.com
+      security:
+        - firebaseBearer: []
+      parameters:
+        - $ref: "#/components/parameters/FirebaseProjectId"
+        - name: collection_id
+          in: path
+          required: true
+          description: Nom de la collection cible.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FirestoreDocumentWrite"
+      responses:
+        "200":
+          description: Document créé.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirestoreDocument"
+        "403":
+          description: Écriture refusée par `firestore.rules`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirebaseErrorEnvelope"
+
+  /v1/projects/{project_id}/databases/(default)/documents/{collection_id}/{document_id}:
+    get:
+      tags:
+        - Firestore REST
+      summary: Récupérer un document Firestore par son chemin
+      operationId: firestoreGetDocument
+      servers:
+        - url: https://firestore.googleapis.com
+      security:
+        - firebaseBearer: []
+      parameters:
+        - $ref: "#/components/parameters/FirebaseProjectId"
+        - name: collection_id
+          in: path
+          required: true
+          description: Nom de la collection.
+          schema:
+            type: string
+        - name: document_id
+          in: path
+          required: true
+          description: Identifiant du document (peut inclure des sous-segments pour les sous-collections).
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Document Firestore trouvé.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirestoreDocument"
+        "404":
+          description: Document introuvable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirebaseErrorEnvelope"
+    patch:
+      tags:
+        - Firestore REST
+      summary: Créer/remplacer un document ou mettre à jour un sous-ensemble de champs
+      description: |
+        - Sans `updateMask.fieldPaths` : upsert complet du document à l'ID spécifié.
+        - Avec `updateMask.fieldPaths` : mise à jour partielle des seuls champs listés.
+      operationId: firestoreUpsertOrPatchDocument
+      servers:
+        - url: https://firestore.googleapis.com
+      security:
+        - firebaseBearer: []
+      parameters:
+        - $ref: "#/components/parameters/FirebaseProjectId"
+        - name: collection_id
+          in: path
+          required: true
+          description: Nom de la collection.
+          schema:
+            type: string
+        - name: document_id
+          in: path
+          required: true
+          description: Identifiant du document cible.
+          schema:
+            type: string
+        - name: updateMask.fieldPaths
+          in: query
+          required: false
+          description: Liste des noms de champs à mettre à jour partiellement.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FirestoreDocumentWrite"
+      responses:
+        "200":
+          description: Document mis à jour.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirestoreDocument"
+        "403":
+          description: Écriture refusée par `firestore.rules`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirebaseErrorEnvelope"
+
+  /v1/projects/{project_id}/databases/(default)/documents:commit:
+    post:
+      tags:
+        - Firestore REST
+      summary: Appliquer des transformations atomiques sur des champs Firestore
+      description: |
+        Exécute des transformations atomiques (`appendMissingElements` / `removeAllFromArray`),
+        notamment pour ajouter ou retirer un `profile_id` de `media.allowed_profiles` sans race condition.
+      operationId: firestoreCommitTransforms
+      servers:
+        - url: https://firestore.googleapis.com
+      security:
+        - firebaseBearer: []
+      parameters:
+        - $ref: "#/components/parameters/FirebaseProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FirestoreCommitRequest"
+      responses:
+        "200":
+          description: Transaction validée.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirestoreCommitResponse"
+        "400":
+          description: Requête de commit invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirebaseErrorEnvelope"
+        "403":
+          description: Transaction refusée par `firestore.rules`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirebaseErrorEnvelope"
+
+  /search/movie:
+    get:
+      tags:
+        - TMDB v3
+      summary: Rechercher un film sur TMDB
+      description: Recherche un film par titre et éventuellement année de sortie (`Admin CLI uniquement`).
+      operationId: tmdbSearchMovie
+      servers:
+        - url: https://api.themoviedb.org/3
+      security:
+        - tmdbBearer: []
+      parameters:
+        - name: query
+          in: query
+          required: true
+          description: Titre du film à rechercher.
+          schema:
+            type: string
+        - name: language
+          in: query
+          required: false
+          description: Langue des métadonnées (ex. `fr-FR`).
+          schema:
+            type: string
+        - name: year
+          in: query
+          required: false
+          description: Année de sortie optionnelle pour affiner la recherche.
+          schema:
+            type: integer
+            minimum: 1888
+      responses:
+        "200":
+          description: Résultats de recherche de films TMDB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TmdbMovieSearchResponse"
+        "401":
+          description: Token Bearer TMDB invalide ou absent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TmdbErrorResponse"
+        "429":
+          description: Rate-limit TMDB atteint.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TmdbErrorResponse"
+
+  /search/tv:
+    get:
+      tags:
+        - TMDB v3
+      summary: Rechercher une série sur TMDB
+      description: Recherche une série par titre et éventuellement année de première diffusion (`Admin CLI uniquement`).
+      operationId: tmdbSearchTv
+      servers:
+        - url: https://api.themoviedb.org/3
+      security:
+        - tmdbBearer: []
+      parameters:
+        - name: query
+          in: query
+          required: true
+          description: Titre de la série à rechercher.
+          schema:
+            type: string
+        - name: language
+          in: query
+          required: false
+          description: Langue des métadonnées (ex. `fr-FR`).
+          schema:
+            type: string
+        - name: first_air_date_year
+          in: query
+          required: false
+          description: Année de première diffusion optionnelle.
+          schema:
+            type: integer
+            minimum: 1928
+      responses:
+        "200":
+          description: Résultats de recherche de séries TMDB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TmdbTvSearchResponse"
+        "401":
+          description: Token Bearer TMDB invalide ou absent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TmdbErrorResponse"
+        "429":
+          description: Rate-limit TMDB atteint.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TmdbErrorResponse"
+
+  /tv/{tv_id}/season/{season_number}:
+    get:
+      tags:
+        - TMDB v3
+      summary: Récupérer le détail d'une saison et de ses épisodes sur TMDB
+      description: Utilisé par l'indexeur CLI pour récupérer les titres et numéros d'épisodes d'une série (`Admin CLI uniquement`).
+      operationId: tmdbGetTvSeason
+      servers:
+        - url: https://api.themoviedb.org/3
+      security:
+        - tmdbBearer: []
+      parameters:
+        - name: tv_id
+          in: path
+          required: true
+          description: Identifiant TMDB de la série.
+          schema:
+            type: integer
+            minimum: 1
+        - name: season_number
+          in: path
+          required: true
+          description: Numéro de la saison (0 pour les épisodes spéciaux).
+          schema:
+            type: integer
+            minimum: 0
+        - name: language
+          in: query
+          required: false
+          description: Langue des métadonnées (ex. `fr-FR`).
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Détails de la saison et liste des épisodes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TmdbSeason"
+        "401":
+          description: Token Bearer TMDB invalide ou absent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TmdbErrorResponse"
+        "404":
+          description: Série ou saison introuvable sur TMDB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TmdbErrorResponse"
+
+components:
+  securitySchemes:
+    freeboxSession:
+      type: apiKey
+      in: header
+      name: X-Fbx-App-Auth
+      description: Token de session Freebox OS obtenu via `POST /api/v{major}/login/session/`.
+    firebaseApiKey:
+      type: apiKey
+      in: query
+      name: key
+      description: Clé Web API Firebase (`FIREBASE_WEB_API_KEY`).
+    firebaseBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "`id_token` Firebase Auth JWT transmis en `Authorization: Bearer <token>`."
+    tmdbBearer:
+      type: http
+      scheme: bearer
+      description: Token de lecture TMDB API v3 (`TMDB_READING_TOKEN`).
+
+  parameters:
+    FreeboxMajorVersion:
+      name: major
+      in: path
+      required: true
+      description: Version majeure de l'API Freebox OS détectée via `/api_version` (ex. `16`).
+      schema:
+        type: integer
+        minimum: 1
+    FirebaseProjectId:
+      name: project_id
+      in: path
+      required: true
+      description: Identifiant du projet Firebase (`FIREBASE_PROJECT_ID`).
+      schema:
+        type: string
+
+  schemas:
+    # =========================================================================
+    # 1. Modèles métier partagés (Contrat unique `cli/` Rust <-> `app/` Dart)
+    # =========================================================================
+    MediaType:
+      type: string
+      description: Type de programme dans la collection `media` ou `requests`.
+      enum:
+        - movie
+        - series
+
+    RequestStatus:
+      type: string
+      description: Cycle de vie d'une demande utilisateur dans `requests`.
+      enum:
+        - pending
+        - approved
+        - in_progress
+        - available
+        - rejected
+
+    Profile:
+      type: object
+      description: Document de la collection `profiles` représentant un profil lecteur de la maison.
+      required:
+        - name
+        - avatar_url
+        - is_kid
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+          description: Identifiant du document Firestore (extrait de `name`, jamais stocké dans `fields`).
+        name:
+          type: string
+          description: Nom affiché du profil.
+        avatar_url:
+          type: string
+          description: URL ou identifiant de l'avatar du profil.
+        is_kid:
+          type: boolean
+          description: Indique si le profil est un profil enfant.
+        preferred_audio_lang:
+          type:
+            - string
+            - "null"
+          description: Code langue audio préféré (ex. `fr`, `en`).
+        preferred_subtitle_lang:
+          type:
+            - string
+            - "null"
+          description: Code langue de sous-titres préféré (ex. `fr`, `none`).
+
+    Media:
+      type: object
+      description: Document de la collection `media` (film ou série).
+      required:
+        - type
+        - title
+        - overview
+        - poster_url
+        - backdrop_url
+        - allowed_profiles
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+          description: Identifiant du document Firestore (jamais stocké dans `fields`).
+        type:
+          $ref: "#/components/schemas/MediaType"
+        title:
+          type: string
+        tmdb_id:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+          description: Identifiant TMDB (optionnel pour les vidéos locales hors TMDB).
+        overview:
+          type: string
+        poster_url:
+          type: string
+        backdrop_url:
+          type: string
+        allowed_profiles:
+          type: array
+          description: Liste des `profile_id` autorisés à voir ce programme.
+          items:
+            type: string
+        file_path:
+          type:
+            - string
+            - "null"
+          description: Chemin du fichier vidéo sur la Freebox (renseigné pour un film, absent pour une série).
+
+    Episode:
+      type: object
+      description: Document de la sous-collection `media/{media_id}/episodes`.
+      required:
+        - season
+        - episode
+        - title
+        - file_path
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+          description: Identifiant du document Firestore (jamais stocké dans `fields`).
+        season:
+          type: integer
+          minimum: 0
+        episode:
+          type: integer
+          minimum: 0
+        title:
+          type: string
+        file_path:
+          type: string
+          description: Chemin du fichier vidéo de l'épisode sur la Freebox.
+
+    Progress:
+      type: object
+      description: |
+        Document de la collection `progress` (ID `{profile_id}_{media_id}` ou `{profile_id}_{episode_id}`).
+        Écrit principalement par l'app lecteur Flutter pour la reprise de lecture.
+      required:
+        - profile_id
+        - media_id
+        - position_sec
+        - duration_sec
+        - completed
+        - updated_at
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+          description: Identifiant du document Firestore (`{profile_id}_{media_id}` ou `{profile_id}_{episode_id}`).
+        profile_id:
+          type: string
+        media_id:
+          type: string
+        episode_id:
+          type:
+            - string
+            - "null"
+          description: Identifiant de l'épisode s'il s'agit d'une série.
+        position_sec:
+          type: integer
+          minimum: 0
+        duration_sec:
+          type: integer
+          minimum: 0
+        completed:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
+          description: Horodatage RFC 3339 de dernière sauvegarde.
+
+    MediaRequest:
+      type: object
+      description: Document de la collection `requests` (demande d'ajout créée par un profil dans l'app lecteur).
+      required:
+        - profile_id
+        - type
+        - title
+        - status
+      properties:
+        id:
+          type:
+            - string
+            - "null"
+          description: Identifiant du document Firestore (jamais stocké dans `fields`).
+        profile_id:
+          type: string
+        tmdb_id:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+        type:
+          $ref: "#/components/schemas/MediaType"
+        title:
+          type: string
+        poster_url:
+          type:
+            - string
+            - "null"
+        status:
+          $ref: "#/components/schemas/RequestStatus"
+        progress_percent:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+          maximum: 100
+          description: Avancement optionnel (0–100) synchronisé par le CLI lorsque `status` vaut `in_progress`.
+        created_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: Horodatage RFC 3339 de création de la demande.
+
+    # =========================================================================
+    # 2. Types filaires Firestore REST v1
+    # =========================================================================
+    FirestoreValue:
+      description: Valeur typée de l'API REST Firestore.
+      oneOf:
+        - type: object
+          required:
+            - stringValue
+          properties:
+            stringValue:
+              type: string
+          additionalProperties: false
+        - type: object
+          required:
+            - integerValue
+          properties:
+            integerValue:
+              type: string
+              pattern: "^-?[0-9]+$"
+              description: Entier 64 bits sérialisé en chaîne décimale par Firestore REST.
+          additionalProperties: false
+        - type: object
+          required:
+            - booleanValue
+          properties:
+            booleanValue:
+              type: boolean
+          additionalProperties: false
+        - type: object
+          required:
+            - timestampValue
+          properties:
+            timestampValue:
+              type: string
+              format: date-time
+          additionalProperties: false
+        - type: object
+          required:
+            - nullValue
+          properties:
+            nullValue:
+              type: "null"
+          additionalProperties: false
+        - type: object
+          required:
+            - arrayValue
+          properties:
+            arrayValue:
+              $ref: "#/components/schemas/FirestoreArrayValue"
+          additionalProperties: false
+
+    FirestoreArrayValue:
+      type: object
+      properties:
+        values:
+          type: array
+          items:
+            $ref: "#/components/schemas/FirestoreValue"
+
+    FirestoreFields:
+      type: object
+      description: Dictionnaire champ -> valeur typée Firestore.
+      additionalProperties:
+        $ref: "#/components/schemas/FirestoreValue"
+
+    FirestoreDocument:
+      type: object
+      required:
+        - fields
+      properties:
+        name:
+          type: string
+          description: Chemin complet Firestore (`projects/{project_id}/databases/(default)/documents/...`).
+        fields:
+          $ref: "#/components/schemas/FirestoreFields"
+
+    FirestoreDocumentWrite:
+      type: object
+      description: Corps de requête pour création (`POST`) ou mise à jour (`PATCH`) d'un document Firestore.
+      required:
+        - fields
+      properties:
+        fields:
+          $ref: "#/components/schemas/FirestoreFields"
+
+    FirestoreListDocumentsResponse:
+      type: object
+      properties:
+        documents:
+          type: array
+          items:
+            $ref: "#/components/schemas/FirestoreDocument"
+
+    FirestoreFieldTransform:
+      type: object
+      description: Transformation atomique sur un champ tableau Firestore.
+      required:
+        - fieldPath
+      properties:
+        fieldPath:
+          type: string
+          description: Nom du champ ciblé (ex. `allowed_profiles`).
+        appendMissingElements:
+          $ref: "#/components/schemas/FirestoreArrayValue"
+        removeAllFromArray:
+          $ref: "#/components/schemas/FirestoreArrayValue"
+      oneOf:
+        - required:
+            - appendMissingElements
+        - required:
+            - removeAllFromArray
+
+    FirestoreDocumentTransform:
+      type: object
+      required:
+        - document
+        - fieldTransforms
+      properties:
+        document:
+          type: string
+          description: Chemin complet du document cible (`projects/{project_id}/databases/(default)/documents/...`).
+        fieldTransforms:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/FirestoreFieldTransform"
+
+    FirestoreWrite:
+      type: object
+      required:
+        - transform
+      properties:
+        transform:
+          $ref: "#/components/schemas/FirestoreDocumentTransform"
+
+    FirestoreCommitRequest:
+      type: object
+      required:
+        - writes
+      properties:
+        writes:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/FirestoreWrite"
+
+    FirestoreCommitResponse:
+      type: object
+      properties:
+        commitTime:
+          type:
+            - string
+            - "null"
+          format: date-time
+
+    # =========================================================================
+    # 3. Firebase Auth REST & enveloppe d'erreur
+    # =========================================================================
+    FirebaseSignInRequest:
+      type: object
+      required:
+        - email
+        - password
+        - returnSecureToken
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+        returnSecureToken:
+          type: boolean
+
+    FirebaseSignInResponse:
+      type: object
+      required:
+        - idToken
+        - refreshToken
+        - expiresIn
+      properties:
+        idToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresIn:
+          type: string
+          pattern: "^[0-9]+$"
+          description: Durée de validité en secondes sérialisée en chaîne.
+
+    FirebaseRefreshTokenRequest:
+      type: object
+      required:
+        - grant_type
+        - refresh_token
+      properties:
+        grant_type:
+          type: string
+          enum:
+            - refresh_token
+        refresh_token:
+          type: string
+
+    FirebaseRefreshTokenResponse:
+      type: object
+      required:
+        - id_token
+        - refresh_token
+        - expires_in
+      properties:
+        id_token:
+          type: string
+        refresh_token:
+          type: string
+        expires_in:
+          type: string
+          pattern: "^[0-9]+$"
+
+    FirebaseErrorDetail:
+      type: object
+      properties:
+        message:
+          type:
+            - string
+            - "null"
+
+    FirebaseErrorEnvelope:
+      type: object
+      properties:
+        error:
+          $ref: "#/components/schemas/FirebaseErrorDetail"
+
+    # =========================================================================
+    # 4. Freebox OS API v16 (Admin CLI uniquement)
+    # =========================================================================
+    ApiVersionResponse:
+      type: object
+      required:
+        - api_version
+        - api_base_url
+      properties:
+        api_version:
+          type: string
+          example: "16.1"
+        api_base_url:
+          type: string
+          example: "/api/"
+
+    FreeboxApiError:
+      type: object
+      description: Format d'erreur renvoyé par Freebox OS lorsque `success` vaut `false`.
+      required:
+        - success
+      properties:
+        success:
+          type: boolean
+          enum:
+            - false
+        error_code:
+          type:
+            - string
+            - "null"
+        msg:
+          type:
+            - string
+            - "null"
+        result:
+          description: 'Détails optionnels (ex. `{"missing_right": "explorer"}`).'
+          type:
+            - object
+            - "null"
+          additionalProperties: true
+
+    FreeboxAuthorizeRequest:
+      type: object
+      required:
+        - app_id
+        - app_name
+        - app_version
+        - device_name
+      properties:
+        app_id:
+          type: string
+          example: fr.cinematex.cli
+        app_name:
+          type: string
+          example: cinematex
+        app_version:
+          type: string
+          example: 0.1.0
+        device_name:
+          type: string
+          example: Cinematex CLI
+
+    FreeboxAuthorizeResult:
+      type: object
+      required:
+        - app_token
+        - track_id
+      properties:
+        app_token:
+          type: string
+        track_id:
+          type: integer
+          minimum: 0
+
+    FreeboxAuthorizeEnvelope:
+      type: object
+      required:
+        - success
+      properties:
+        success:
+          type: boolean
+        result:
+          $ref: "#/components/schemas/FreeboxAuthorizeResult"
+        msg:
+          type:
+            - string
+            - "null"
+        error_code:
+          type:
+            - string
+            - "null"
+
+    FreeboxAuthorizeStatus:
+      type: string
+      enum:
+        - unknown
+        - pending
+        - timeout
+        - granted
+        - denied
+
+    FreeboxAuthorizeStatusResult:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          $ref: "#/components/schemas/FreeboxAuthorizeStatus"
+
+    FreeboxAuthorizeStatusEnvelope:
+      type: object
+      required:
+        - success
+      properties:
+        success:
+          type: boolean
+        result:
+          $ref: "#/components/schemas/FreeboxAuthorizeStatusResult"
+        msg:
+          type:
+            - string
+            - "null"
+        error_code:
+          type:
+            - string
+            - "null"
+
+    FreeboxLoginResult:
+      type: object
+      required:
+        - challenge
+      properties:
+        challenge:
+          type: string
+
+    FreeboxLoginEnvelope:
+      type: object
+      required:
+        - success
+      properties:
+        success:
+          type: boolean
+        result:
+          $ref: "#/components/schemas/FreeboxLoginResult"
+        msg:
+          type:
+            - string
+            - "null"
+        error_code:
+          type:
+            - string
+            - "null"
+
+    FreeboxSessionRequest:
+      type: object
+      required:
+        - app_id
+        - password
+      properties:
+        app_id:
+          type: string
+        password:
+          type: string
+          description: Signature `HMAC-SHA1(app_token, challenge)` encodée en hexadécimal minuscule.
+
+    FreeboxSessionResult:
+      type: object
+      required:
+        - session_token
+      properties:
+        session_token:
+          type: string
+
+    FreeboxSessionEnvelope:
+      type: object
+      required:
+        - success
+      properties:
+        success:
+          type: boolean
+        result:
+          $ref: "#/components/schemas/FreeboxSessionResult"
+        msg:
+          type:
+            - string
+            - "null"
+        error_code:
+          type:
+            - string
+            - "null"
+
+    FreeboxFileType:
+      type: string
+      enum:
+        - file
+        - dir
+
+    FreeboxFileInfo:
+      type: object
+      required:
+        - name
+        - path
+        - type
+      properties:
+        name:
+          type: string
+        path:
+          type: string
+          description: Chemin encodé en Base64 standard par la Freebox.
+        type:
+          $ref: "#/components/schemas/FreeboxFileType"
+        size:
+          type: integer
+          minimum: 0
+        hidden:
+          type: boolean
+
+    FreeboxListDirResult:
+      type: object
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/FreeboxFileInfo"
+
+    FreeboxListDirEnvelope:
+      type: object
+      required:
+        - success
+      properties:
+        success:
+          type: boolean
+        result:
+          $ref: "#/components/schemas/FreeboxListDirResult"
+        msg:
+          type:
+            - string
+            - "null"
+        error_code:
+          type:
+            - string
+            - "null"
+
+    # =========================================================================
+    # 5. TMDB API v3 (Admin CLI uniquement)
+    # =========================================================================
+    TmdbMovie:
+      type: object
+      required:
+        - id
+        - title
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        title:
+          type: string
+        overview:
+          type: string
+        poster_path:
+          type:
+            - string
+            - "null"
+        backdrop_path:
+          type:
+            - string
+            - "null"
+        release_date:
+          type:
+            - string
+            - "null"
+
+    TmdbTvShow:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+        overview:
+          type: string
+        poster_path:
+          type:
+            - string
+            - "null"
+        backdrop_path:
+          type:
+            - string
+            - "null"
+        first_air_date:
+          type:
+            - string
+            - "null"
+
+    TmdbEpisode:
+      type: object
+      required:
+        - season_number
+        - episode_number
+      properties:
+        season_number:
+          type: integer
+          minimum: 0
+        episode_number:
+          type: integer
+          minimum: 0
+        overview:
+          type: string
+        name:
+          type: string
+
+    TmdbSeason:
+      type: object
+      required:
+        - season_number
+      properties:
+        season_number:
+          type: integer
+          minimum: 0
+        name:
+          type: string
+        episodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/TmdbEpisode"
+
+    TmdbMovieSearchResponse:
+      type: object
+      required:
+        - results
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/TmdbMovie"
+
+    TmdbTvSearchResponse:
+      type: object
+      required:
+        - results
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/TmdbTvShow"
+
+    TmdbErrorResponse:
+      type: object
+      properties:
+        status_message:
+          type:
+            - string
+            - "null"
+
