@@ -2,6 +2,8 @@
 
 #[expect(dead_code)]
 mod cli;
+#[cfg_attr(not(test), expect(dead_code))]
+mod concurrency;
 mod config;
 mod errors;
 mod firebase;
