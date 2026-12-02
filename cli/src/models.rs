@@ -34,20 +34,22 @@ impl std::fmt::Display for MediaType {
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum RequestStatus {
     Pending,
     Approved,
     Available,
     Rejected,
+    InProgress,
 }
 impl RequestStatus {
     pub fn as_str(&self) -> &'static str {
         match self {
-            RequestStatus::Pending => "pending",
-            RequestStatus::Approved => "approved",
-            RequestStatus::Available => "available",
-            RequestStatus::Rejected => "rejected",
+            Self::Pending => "pending",
+            Self::Approved => "approved",
+            Self::Available => "available",
+            Self::Rejected => "rejected",
+            Self::InProgress => "in_progress",
         }
     }
 }
@@ -55,10 +57,11 @@ impl FromStr for RequestStatus {
     type Err = AppError;
     fn from_str(s: &str) -> Result<Self> {
         match s {
-            "pending" => Ok(RequestStatus::Pending),
-            "approved" => Ok(RequestStatus::Approved),
-            "available" => Ok(RequestStatus::Available),
-            "rejected" => Ok(RequestStatus::Rejected),
+            "pending" => Ok(Self::Pending),
+            "approved" => Ok(Self::Approved),
+            "available" => Ok(Self::Available),
+            "rejected" => Ok(Self::Rejected),
+            "in_progress" => Ok(Self::InProgress),
             other => Err(AppError::Firestore(format!("status inconnu {other}"))),
         }
     }
@@ -75,6 +78,8 @@ pub struct Profile {
     pub name: String,
     pub avatar_url: String,
     pub is_kid: bool,
+    pub preferred_audio_lang: Option<String>,
+    pub preferred_subtitle_lang: Option<String>,
 }
 
 #[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
@@ -83,7 +88,7 @@ pub struct Media {
     #[serde(rename = "type")]
     pub media_type: MediaType,
     pub title: String,
-    pub tmdb_id: u64,
+    pub tmdb_id: Option<u64>,
     pub overview: String,
     pub poster_url: String,
     pub backdrop_url: String,
@@ -111,6 +116,7 @@ pub struct MediaRequest {
     pub poster_url: Option<String>,
     pub status: RequestStatus,
     pub created_at: Option<String>,
+    pub progress_percent: Option<u64>,
 }
 
 #[cfg(test)]

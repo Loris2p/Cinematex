@@ -88,6 +88,8 @@ fn list_documents_response_deserializes_present_and_empty_payloads() {
     assert_eq!(profile.id.as_deref(), Some("kid1"));
     assert_eq!(profile.name, "Léo");
     assert!(profile.is_kid);
+    assert!(profile.preferred_audio_lang.is_none());
+    assert!(profile.preferred_subtitle_lang.is_none());
 }
 
 #[test]
@@ -97,10 +99,20 @@ fn profile_firestore_roundtrip_excludes_id_from_fields() {
         name: "Loris".to_string(),
         avatar_url: "https://example.com/avatar.png".to_string(),
         is_kid: false,
+        preferred_audio_lang: Some("fr".to_string()),
+        preferred_subtitle_lang: Some("en".to_string()),
     };
 
     let fields = profile.to_fields();
     assert!(!fields.contains_key("id"));
+    assert_eq!(
+        fields.get("preferred_audio_lang"),
+        Some(&FirestoreValue::string("fr"))
+    );
+    assert_eq!(
+        fields.get("preferred_subtitle_lang"),
+        Some(&FirestoreValue::string("en"))
+    );
 
     let raw = serde_json::to_value(doc_with_name(
         "projects/cinematex/databases/(default)/documents/profiles/p-admin",
@@ -110,6 +122,15 @@ fn profile_firestore_roundtrip_excludes_id_from_fields() {
     let doc: FirestoreDocument = serde_json::from_value(raw).unwrap();
     let decoded = Profile::from_document(&doc).unwrap();
     assert_eq!(decoded, profile);
+
+    let minimal = Profile {
+        preferred_audio_lang: None,
+        preferred_subtitle_lang: None,
+        ..profile
+    };
+    let min_fields = minimal.to_fields();
+    assert!(!min_fields.contains_key("preferred_audio_lang"));
+    assert!(!min_fields.contains_key("preferred_subtitle_lang"));
 }
 
 #[test]
@@ -140,7 +161,7 @@ fn media_firestore_roundtrip_for_movie_and_series() {
         id: Some("inception".to_string()),
         media_type: MediaType::Movie,
         title: "Inception".to_string(),
-        tmdb_id: 27205,
+        tmdb_id: Some(27205),
         overview: "Rêves dans des rêves".to_string(),
         poster_url: "https://tmdb/poster.jpg".to_string(),
         backdrop_url: "https://tmdb/backdrop.jpg".to_string(),
@@ -154,6 +175,7 @@ fn media_firestore_roundtrip_for_movie_and_series() {
         movie_fields.get("type"),
         Some(&FirestoreValue::string("movie"))
     );
+    assert!(movie_fields.contains_key("tmdb_id"));
     assert!(movie_fields.contains_key("file_path"));
 
     let movie_doc: FirestoreDocument = serde_json::from_value(
@@ -170,7 +192,7 @@ fn media_firestore_roundtrip_for_movie_and_series() {
         id: Some("bb".to_string()),
         media_type: MediaType::Series,
         title: "Breaking Bad".to_string(),
-        tmdb_id: 1396,
+        tmdb_id: None,
         overview: "Prof de chimie".to_string(),
         poster_url: "https://tmdb/bb.jpg".to_string(),
         backdrop_url: "https://tmdb/bb_bg.jpg".to_string(),
@@ -179,6 +201,7 @@ fn media_firestore_roundtrip_for_movie_and_series() {
     };
 
     let series_fields = series.to_fields();
+    assert!(!series_fields.contains_key("tmdb_id"));
     assert!(!series_fields.contains_key("file_path"));
     let series_doc: FirestoreDocument = serde_json::from_value(
         serde_json::to_value(doc_with_name(
@@ -200,8 +223,9 @@ fn media_request_firestore_roundtrip_full_and_minimal() {
         media_type: MediaType::Movie,
         title: "Interstellar".to_string(),
         poster_url: Some("https://tmdb/interstellar.jpg".to_string()),
-        status: RequestStatus::Pending,
+        status: RequestStatus::InProgress,
         created_at: Some("2026-11-26T19:00:00Z".to_string()),
+        progress_percent: Some(65),
     };
 
     let full_fields = full.to_fields();
@@ -209,6 +233,14 @@ fn media_request_firestore_roundtrip_full_and_minimal() {
     assert_eq!(
         full_fields.get("type"),
         Some(&FirestoreValue::string("movie"))
+    );
+    assert_eq!(
+        full_fields.get("status"),
+        Some(&FirestoreValue::string("in_progress"))
+    );
+    assert_eq!(
+        full_fields.get("progress_percent"),
+        Some(&FirestoreValue::integer(65))
     );
     assert_eq!(
         full_fields.get("created_at"),
@@ -234,12 +266,14 @@ fn media_request_firestore_roundtrip_full_and_minimal() {
         poster_url: None,
         status: RequestStatus::Available,
         created_at: None,
+        progress_percent: None,
     };
 
     let min_fields = minimal.to_fields();
     assert!(!min_fields.contains_key("tmdb_id"));
     assert!(!min_fields.contains_key("poster_url"));
     assert!(!min_fields.contains_key("created_at"));
+    assert!(!min_fields.contains_key("progress_percent"));
 
     let min_doc: FirestoreDocument = serde_json::from_value(
         serde_json::to_value(doc_with_name(
@@ -331,7 +365,7 @@ fn from_document_rejects_unknown_media_type_and_request_status() {
         id: None,
         media_type: MediaType::Movie,
         title: "Test".to_string(),
-        tmdb_id: 1,
+        tmdb_id: Some(1),
         overview: String::new(),
         poster_url: String::new(),
         backdrop_url: String::new(),
@@ -352,6 +386,7 @@ fn from_document_rejects_unknown_media_type_and_request_status() {
         poster_url: None,
         status: RequestStatus::Pending,
         created_at: None,
+        progress_percent: None,
     }
     .to_fields();
     req_fields.insert("status".to_string(), FirestoreValue::string("archived"));

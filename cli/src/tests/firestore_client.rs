@@ -183,6 +183,8 @@ async fn create_or_update_document_uses_post_without_id_and_patch_with_id() {
         name: "Invité".to_string(),
         avatar_url: "https://img/guest.png".to_string(),
         is_kid: false,
+        preferred_audio_lang: None,
+        preferred_subtitle_lang: None,
     };
     let created = client
         .create_or_update_document("profiles", None, &guest)
@@ -195,6 +197,8 @@ async fn create_or_update_document_uses_post_without_id_and_patch_with_id() {
         name: "Loris".to_string(),
         avatar_url: "https://img/loris.png".to_string(),
         is_kid: false,
+        preferred_audio_lang: None,
+        preferred_subtitle_lang: None,
     };
     let upserted = client
         .create_or_update_document("profiles/", Some("p-admin"), &admin)

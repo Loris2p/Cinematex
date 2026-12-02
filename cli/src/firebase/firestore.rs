@@ -140,10 +140,24 @@ impl FirestoreModel for Profile {
             name: doc.get_string("name")?,
             avatar_url: doc.get_string("avatar_url")?,
             is_kid: doc.get_bool("is_kid")?,
+            preferred_audio_lang: doc.get_optional_string("preferred_audio_lang")?,
+            preferred_subtitle_lang: doc.get_optional_string("preferred_subtitle_lang")?,
         })
     }
     fn to_fields(&self) -> FirestoreFields {
         let mut fields = FirestoreFields::new();
+        if let Some(audio_lang) = &self.preferred_audio_lang {
+            fields.insert(
+                "preferred_audio_lang".into(),
+                FirestoreValue::StringValue(audio_lang.clone()),
+            );
+        };
+        if let Some(sub_lang) = &self.preferred_subtitle_lang {
+            fields.insert(
+                "preferred_subtitle_lang".into(),
+                FirestoreValue::StringValue(sub_lang.clone()),
+            );
+        };
         fields.insert(
             "name".to_string(),
             FirestoreValue::StringValue(self.name.clone()),
@@ -195,7 +209,7 @@ impl FirestoreModel for Media {
         Ok(Self {
             id: doc.id().map(str::to_owned),
             title: doc.get_string("title")?,
-            tmdb_id: doc.get_u64("tmdb_id")?,
+            tmdb_id: doc.get_optional_u64("tmdb_id")?,
             overview: doc.get_string("overview")?,
             backdrop_url: doc.get_string("backdrop_url")?,
             poster_url: doc.get_string("poster_url")?,
@@ -226,7 +240,10 @@ impl FirestoreModel for Media {
             "backdrop_url".to_string(),
             FirestoreValue::string(self.backdrop_url.clone()),
         );
-        fields.insert("tmdb_id".to_string(), FirestoreValue::integer(self.tmdb_id));
+
+        if let Some(tmdb_id) = self.tmdb_id {
+            fields.insert("tmdb_id".into(), FirestoreValue::integer(tmdb_id));
+        };
         fields.insert(
             "allowed_profiles".to_string(),
             FirestoreValue::string_array(self.allowed_profiles.clone()),
@@ -248,6 +265,7 @@ impl FirestoreModel for MediaRequest {
             media_type: doc.get_string("type")?.parse()?,
             profile_id: doc.get_string("profile_id")?,
             created_at: doc.get_optional_timestamp("created_at")?,
+            progress_percent: doc.get_optional_u64("progress_percent")?,
         })
     }
     fn to_fields(&self) -> FirestoreFields {
@@ -270,6 +288,9 @@ impl FirestoreModel for MediaRequest {
         );
         if let Some(id) = self.tmdb_id {
             fields.insert("tmdb_id".to_string(), FirestoreValue::integer(id));
+        }
+        if let Some(p) = self.progress_percent {
+            fields.insert("progress_percent".to_string(), FirestoreValue::integer(p));
         }
         if let Some(url) = &self.poster_url {
             fields.insert("poster_url".to_string(), FirestoreValue::string(url));
