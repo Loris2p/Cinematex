@@ -1,5 +1,4 @@
 #![forbid(unsafe_code)]
-
 #[expect(dead_code)]
 mod cli;
 #[cfg_attr(not(test), expect(dead_code))]
@@ -8,6 +7,8 @@ mod config;
 mod errors;
 mod firebase;
 mod freebox;
+#[cfg_attr(not(test), expect(dead_code))]
+mod indexer;
 #[expect(dead_code)]
 mod models;
 #[expect(dead_code)]
