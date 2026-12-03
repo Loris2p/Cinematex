@@ -1,6 +1,12 @@
-use std::{path::Path, sync::LazyLock};
-
+use crate::{errors::Result, freebox::FileType};
 use regex::Regex;
+use std::{
+    collections::{HashSet, VecDeque},
+    path::Path,
+    sync::LazyLock,
+};
+
+use crate::{concurrency::run_bounded, config::IndexerSettings, freebox::FreeboxClient};
 static EPISODE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:s(\d{1,2})e(\d{1,3})|(\d{1,2})x(\d{1,3}))\b")
         .expect("valid your episode regex")
@@ -23,6 +29,12 @@ pub enum ParsedMedia {
         season: u64,
         episode: u64,
     },
+}
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct VideoFile {
+    pub name: String,
+    pub path: String,
+    pub size: u64,
 }
 pub fn is_video_file(name: &str, allowed_extensions: &[String]) -> bool {
     if let Some(ext) = Path::new(&name).extension().and_then(|e| e.to_str()) {
@@ -87,6 +99,45 @@ pub fn parse_filename(filename: &str) -> Option<ParsedMedia> {
         let (title, year) = extract_title_and_year(stem)?;
         Some(ParsedMedia::Movie { title, year })
     }
+}
+pub async fn scan_video_files(
+    freebox: &FreeboxClient,
+    root_path: &str,
+    settings: &IndexerSettings,
+) -> Result<Vec<VideoFile>> {
+    let mut queue = VecDeque::from([root_path.to_owned()]);
+    let mut visited = HashSet::from([root_path.to_owned()]);
+    let mut videos = Vec::new();
+    while !queue.is_empty() {
+        let batch: Vec<String> = queue.drain(..).collect();
+        let res = run_bounded(batch, settings.max_concurrency, |dir| async move {
+            freebox.list_dir(&dir).await
+        })
+        .await;
+        for dir_result in res {
+            let entries = dir_result?;
+            for e in entries {
+                let decoded = e.decoded_path()?;
+                match e.file_type {
+                    FileType::File => {
+                        if is_video_file(&e.name, &settings.video_extensions) {
+                            videos.push(VideoFile {
+                                name: e.name,
+                                path: decoded,
+                                size: e.size,
+                            });
+                        }
+                    }
+                    FileType::Dir => {
+                        if visited.insert(decoded.clone()) {
+                            queue.push_back(decoded);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(videos)
 }
 
 #[cfg(test)]

@@ -1,4 +1,13 @@
 use super::*;
+use crate::config::{FreeboxSettings, HttpSettings};
+use crate::errors::AppError;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use serde_json::json;
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::thread;
+use std::time::Duration;
 
 #[test]
 fn is_video_file_matches_extensions_case_insensitively_and_rejects_others() {
@@ -126,4 +135,308 @@ fn parse_filename_returns_none_for_unusable_names() {
     assert_eq!(parse_filename("S01E01.mkv"), None);
     assert_eq!(parse_filename("1080p.BluRay.mkv"), None);
     assert_eq!(parse_filename("___.mkv"), None);
+}
+
+fn fs_ls_route(dir: &str) -> String {
+    format!("/api/v16/fs/ls/{}", STANDARD.encode(dir))
+}
+
+fn dir_entry(name: &str, full_path: &str) -> serde_json::Value {
+    json!({
+        "name": name,
+        "path": STANDARD.encode(full_path),
+        "type": "dir",
+    })
+}
+
+fn file_entry(name: &str, full_path: &str, size: u64, hidden: bool) -> serde_json::Value {
+    json!({
+        "name": name,
+        "path": STANDARD.encode(full_path),
+        "type": "file",
+        "size": size,
+        "hidden": hidden,
+    })
+}
+
+fn spawn_routed_freebox_mock(
+    dir_routes: HashMap<String, serde_json::Value>,
+    expected_requests: usize,
+) -> (String, thread::JoinHandle<Vec<String>>) {
+    let mut routes = HashMap::new();
+    routes.insert(
+        "/api_version".to_string(),
+        json!({
+            "api_version": "16.1",
+            "api_base_url": "/api/"
+        }),
+    );
+    routes.insert(
+        "/api/v16/login/".to_string(),
+        json!({
+            "success": true,
+            "result": { "challenge": "test_challenge" }
+        }),
+    );
+    routes.insert(
+        "/api/v16/login/session/".to_string(),
+        json!({
+            "success": true,
+            "result": { "session_token": "test_session_token" }
+        }),
+    );
+    for (dir, payload) in dir_routes {
+        routes.insert(fs_ls_route(&dir), payload);
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock server");
+    let addr = listener.local_addr().unwrap();
+    let handle = thread::spawn(move || {
+        let mut seen_paths = Vec::with_capacity(expected_requests);
+        for _ in 0..expected_requests {
+            let (mut stream, _) = listener.accept().expect("accept connection");
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+            let mut buf = [0_u8; 8192];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let raw_req = String::from_utf8_lossy(&buf[..n]);
+            let req_path = raw_req
+                .lines()
+                .next()
+                .and_then(|line| line.split_whitespace().nth(1))
+                .unwrap_or("")
+                .to_string();
+            seen_paths.push(req_path.clone());
+
+            let (status, body) = match routes.get(&req_path) {
+                Some(val) => ("200 OK", val.to_string()),
+                None => (
+                    "404 Not Found",
+                    json!({
+                        "success": false,
+                        "error_code": "not_found",
+                        "msg": format!("unexpected route: {req_path}")
+                    })
+                    .to_string(),
+                ),
+            };
+            let raw_resp = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream
+                .write_all(raw_resp.as_bytes())
+                .expect("write response");
+            let _ = stream.flush();
+        }
+        seen_paths
+    });
+    (format!("http://{addr}"), handle)
+}
+
+async fn connected_client(base_url: &str) -> FreeboxClient {
+    let freebox_cfg = FreeboxSettings {
+        base_url: base_url.to_string(),
+        media_root: None,
+    };
+    let http_cfg = HttpSettings {
+        connect_timeout_secs: 2,
+        request_timeout_secs: 5,
+    };
+    let mut client = FreeboxClient::connect(&freebox_cfg, &http_cfg)
+        .await
+        .expect("connect to mock freebox");
+    client
+        .open_session("test_app_token")
+        .await
+        .expect("open mock session");
+    client
+}
+
+fn test_indexer_settings(max_concurrency: usize) -> IndexerSettings {
+    IndexerSettings {
+        video_extensions: vec!["mkv".to_string(), "mp4".to_string(), "avi".to_string()],
+        max_concurrency,
+    }
+}
+
+#[tokio::test]
+async fn scan_video_files_recurses_filters_extensions_and_decodes_paths() {
+    let mut dir_routes = HashMap::new();
+    dir_routes.insert(
+        "/Films".to_string(),
+        json!({
+            "success": true,
+            "result": {
+                "entries": [
+                    dir_entry(".", "/Films"),
+                    dir_entry("..", "/"),
+                    file_entry("Inception.2010.mkv", "/Films/Inception.2010.mkv", 1000, false),
+                    file_entry("Inception.srt", "/Films/Inception.srt", 50, false),
+                    file_entry(".hidden.mkv", "/Films/.hidden.mkv", 999, true),
+                    dir_entry("SciFi", "/Films/SciFi"),
+                    dir_entry("Series", "/Films/Series"),
+                ]
+            }
+        }),
+    );
+    dir_routes.insert(
+        "/Films/SciFi".to_string(),
+        json!({
+            "success": true,
+            "result": {
+                "entries": [
+                    file_entry("Dune.MP4", "/Films/SciFi/Dune.MP4", 2000, false),
+                    file_entry("readme.txt", "/Films/SciFi/readme.txt", 10, false),
+                ]
+            }
+        }),
+    );
+    dir_routes.insert(
+        "/Films/Series".to_string(),
+        json!({
+            "success": true,
+            "result": {
+                "entries": [dir_entry("BB", "/Films/Series/BB")]
+            }
+        }),
+    );
+    dir_routes.insert(
+        "/Films/Series/BB".to_string(),
+        json!({
+            "success": true,
+            "result": {
+                "entries": [
+                    file_entry("Breaking.Bad.S01E01.avi", "/Films/Series/BB/Breaking.Bad.S01E01.avi", 500, false)
+                ]
+            }
+        }),
+    );
+
+    let (base, handle) = spawn_routed_freebox_mock(dir_routes, 7);
+    let client = connected_client(&base).await;
+    let settings = test_indexer_settings(2);
+
+    let mut videos = scan_video_files(&client, "/Films", &settings)
+        .await
+        .expect("scan should succeed");
+    videos.sort_by(|a, b| a.path.cmp(&b.path));
+
+    assert_eq!(
+        videos,
+        vec![
+            VideoFile {
+                name: "Inception.2010.mkv".to_string(),
+                path: "/Films/Inception.2010.mkv".to_string(),
+                size: 1000,
+            },
+            VideoFile {
+                name: "Dune.MP4".to_string(),
+                path: "/Films/SciFi/Dune.MP4".to_string(),
+                size: 2000,
+            },
+            VideoFile {
+                name: "Breaking.Bad.S01E01.avi".to_string(),
+                path: "/Films/Series/BB/Breaking.Bad.S01E01.avi".to_string(),
+                size: 500,
+            },
+        ]
+    );
+
+    let seen = handle.join().unwrap();
+    assert_eq!(seen.len(), 7);
+}
+
+#[tokio::test]
+async fn scan_video_files_avoids_cycles_via_visited_set() {
+    let mut dir_routes = HashMap::new();
+    dir_routes.insert(
+        "/Films".to_string(),
+        json!({
+            "success": true,
+            "result": {
+                "entries": [
+                    dir_entry("Sub", "/Films/Sub"),
+                    file_entry("Movie.mkv", "/Films/Movie.mkv", 100, false),
+                ]
+            }
+        }),
+    );
+    dir_routes.insert(
+        "/Films/Sub".to_string(),
+        json!({
+            "success": true,
+            "result": {
+                "entries": [
+                    dir_entry("BackToRoot", "/Films"),
+                    dir_entry("SelfRef", "/Films/Sub"),
+                    file_entry("SubMovie.mp4", "/Films/Sub/SubMovie.mp4", 200, false),
+                ]
+            }
+        }),
+    );
+
+    let (base, handle) = spawn_routed_freebox_mock(dir_routes, 5);
+    let client = connected_client(&base).await;
+    let settings = test_indexer_settings(2);
+
+    let mut videos = scan_video_files(&client, "/Films", &settings)
+        .await
+        .expect("scan should avoid cycles");
+    videos.sort_by(|a, b| a.path.cmp(&b.path));
+
+    assert_eq!(
+        videos,
+        vec![
+            VideoFile {
+                name: "Movie.mkv".to_string(),
+                path: "/Films/Movie.mkv".to_string(),
+                size: 100,
+            },
+            VideoFile {
+                name: "SubMovie.mp4".to_string(),
+                path: "/Films/Sub/SubMovie.mp4".to_string(),
+                size: 200,
+            },
+        ]
+    );
+
+    let seen = handle.join().unwrap();
+    let ls_calls: Vec<&String> = seen
+        .iter()
+        .filter(|p| p.starts_with("/api/v16/fs/ls/"))
+        .collect();
+    assert_eq!(ls_calls.len(), 2);
+}
+
+#[tokio::test]
+async fn scan_video_files_propagates_freebox_api_error() {
+    let mut dir_routes = HashMap::new();
+    dir_routes.insert(
+        "/Films".to_string(),
+        json!({
+            "success": true,
+            "result": {
+                "entries": [dir_entry("Broken", "/Films/Broken")]
+            }
+        }),
+    );
+    dir_routes.insert(
+        "/Films/Broken".to_string(),
+        json!({
+            "success": false,
+            "error_code": "noent",
+            "msg": "No such directory"
+        }),
+    );
+
+    let (base, handle) = spawn_routed_freebox_mock(dir_routes, 5);
+    let client = connected_client(&base).await;
+    let settings = test_indexer_settings(2);
+
+    let err = scan_video_files(&client, "/Films", &settings)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::FreeboxApi(msg) if msg.contains("noent")));
+
+    handle.join().unwrap();
 }
