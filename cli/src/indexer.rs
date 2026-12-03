@@ -1,7 +1,12 @@
-use crate::{errors::Result, freebox::FileType};
+use crate::{
+    errors::Result,
+    firebase::FirebaseClient,
+    freebox::FileType,
+    models::{Episode, Media, MediaType},
+};
 use regex::Regex;
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     path::Path,
     sync::LazyLock,
 };
@@ -35,6 +40,12 @@ pub struct VideoFile {
     pub name: String,
     pub path: String,
     pub size: u64,
+}
+#[derive(Debug, Default)]
+pub struct ExistingCatalog {
+    pub known_path: HashSet<String>,
+    pub series_by_tmdb: HashMap<u64, String>,
+    pub series_by_title: HashMap<String, String>,
 }
 pub fn is_video_file(name: &str, allowed_extensions: &[String]) -> bool {
     if let Some(ext) = Path::new(&name).extension().and_then(|e| e.to_str()) {
@@ -139,7 +150,42 @@ pub async fn scan_video_files(
     }
     Ok(videos)
 }
-
+pub async fn collect_existing_catalog(firebase: &mut FirebaseClient) -> Result<ExistingCatalog> {
+    let medias = firebase.list_documents::<Media>("media").await?;
+    let mut catalog = ExistingCatalog::default();
+    for media in medias {
+        match media.media_type {
+            MediaType::Movie => {
+                if let Some(path) = media.file_path {
+                    catalog.known_path.insert(path);
+                }
+            }
+            MediaType::Series => {
+                if let Some(id) = media.id.as_deref() {
+                    if let Some(id_tmdb) = media.tmdb_id {
+                        catalog.series_by_tmdb.insert(id_tmdb, id.into());
+                    }
+                    catalog
+                        .series_by_title
+                        .insert(media.title.to_lowercase(), id.into());
+                    let episodes = firebase
+                        .list_documents::<Episode>(&format!("media/{id}/episodes"))
+                        .await?;
+                    for ep in episodes {
+                        catalog.known_path.insert(ep.file_path);
+                    }
+                }
+            }
+        }
+    }
+    Ok(catalog)
+}
+pub fn filter_new_videos(video: Vec<VideoFile>, known_paths: &HashSet<String>) -> Vec<VideoFile> {
+    video
+        .into_iter()
+        .filter(|v| !known_paths.contains(&v.path))
+        .collect()
+}
 #[cfg(test)]
 #[path = "tests/indexer.rs"]
 mod tests;

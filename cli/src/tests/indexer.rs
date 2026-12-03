@@ -1,5 +1,5 @@
 use super::*;
-use crate::config::{FreeboxSettings, HttpSettings};
+use crate::config::{FirebaseSettings, FreeboxSettings, HttpSettings};
 use crate::errors::AppError;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::json;
@@ -159,36 +159,10 @@ fn file_entry(name: &str, full_path: &str, size: u64, hidden: bool) -> serde_jso
     })
 }
 
-fn spawn_routed_freebox_mock(
-    dir_routes: HashMap<String, serde_json::Value>,
+fn spawn_routed_json_mock(
+    routes: HashMap<String, serde_json::Value>,
     expected_requests: usize,
 ) -> (String, thread::JoinHandle<Vec<String>>) {
-    let mut routes = HashMap::new();
-    routes.insert(
-        "/api_version".to_string(),
-        json!({
-            "api_version": "16.1",
-            "api_base_url": "/api/"
-        }),
-    );
-    routes.insert(
-        "/api/v16/login/".to_string(),
-        json!({
-            "success": true,
-            "result": { "challenge": "test_challenge" }
-        }),
-    );
-    routes.insert(
-        "/api/v16/login/session/".to_string(),
-        json!({
-            "success": true,
-            "result": { "session_token": "test_session_token" }
-        }),
-    );
-    for (dir, payload) in dir_routes {
-        routes.insert(fs_ls_route(&dir), payload);
-    }
-
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock server");
     let addr = listener.local_addr().unwrap();
     let handle = thread::spawn(move || {
@@ -231,6 +205,38 @@ fn spawn_routed_freebox_mock(
         seen_paths
     });
     (format!("http://{addr}"), handle)
+}
+
+fn spawn_routed_freebox_mock(
+    dir_routes: HashMap<String, serde_json::Value>,
+    expected_requests: usize,
+) -> (String, thread::JoinHandle<Vec<String>>) {
+    let mut routes = HashMap::new();
+    routes.insert(
+        "/api_version".to_string(),
+        json!({
+            "api_version": "16.1",
+            "api_base_url": "/api/"
+        }),
+    );
+    routes.insert(
+        "/api/v16/login/".to_string(),
+        json!({
+            "success": true,
+            "result": { "challenge": "test_challenge" }
+        }),
+    );
+    routes.insert(
+        "/api/v16/login/session/".to_string(),
+        json!({
+            "success": true,
+            "result": { "session_token": "test_session_token" }
+        }),
+    );
+    for (dir, payload) in dir_routes {
+        routes.insert(fs_ls_route(&dir), payload);
+    }
+    spawn_routed_json_mock(routes, expected_requests)
 }
 
 async fn connected_client(base_url: &str) -> FreeboxClient {
@@ -439,4 +445,182 @@ async fn scan_video_files_propagates_freebox_api_error() {
     assert!(matches!(err, AppError::FreeboxApi(msg) if msg.contains("noent")));
 
     handle.join().unwrap();
+}
+
+#[test]
+fn filter_new_videos_excludes_known_paths_and_keeps_new_ones() {
+    let videos = vec![
+        VideoFile {
+            name: "Inception.2010.mkv".to_string(),
+            path: "/Films/Inception.2010.mkv".to_string(),
+            size: 1000,
+        },
+        VideoFile {
+            name: "Dune.2021.mkv".to_string(),
+            path: "/Films/Dune.2021.mkv".to_string(),
+            size: 2000,
+        },
+        VideoFile {
+            name: "Breaking.Bad.S01E01.mkv".to_string(),
+            path: "/Series/BB/S01E01.mkv".to_string(),
+            size: 500,
+        },
+    ];
+
+    let all = filter_new_videos(videos.clone(), &HashSet::new());
+    assert_eq!(all.len(), 3);
+
+    let known = HashSet::from([
+        "/Films/Inception.2010.mkv".to_string(),
+        "/Series/BB/S01E01.mkv".to_string(),
+    ]);
+    let filtered = filter_new_videos(videos, &known);
+    assert_eq!(
+        filtered,
+        vec![VideoFile {
+            name: "Dune.2021.mkv".to_string(),
+            path: "/Films/Dune.2021.mkv".to_string(),
+            size: 2000,
+        }]
+    );
+}
+
+#[tokio::test]
+async fn collect_existing_catalog_loads_movies_series_and_episodes() {
+    let mut routes = HashMap::new();
+    routes.insert(
+        "/v1/token?key=fake-api-key".to_string(),
+        json!({
+            "id_token": "tok-1",
+            "refresh_token": "ref-1",
+            "expires_in": "3600"
+        }),
+    );
+    routes.insert(
+        "/v1/projects/cinematex-test/databases/(default)/documents/media".to_string(),
+        json!({
+            "documents": [
+                {
+                    "name": "projects/cinematex-test/databases/(default)/documents/media/inception",
+                    "fields": {
+                        "type": { "stringValue": "movie" },
+                        "title": { "stringValue": "Inception" },
+                        "tmdb_id": { "integerValue": "27205" },
+                        "overview": { "stringValue": "Rêves" },
+                        "poster_url": { "stringValue": "https://img/p.jpg" },
+                        "backdrop_url": { "stringValue": "https://img/b.jpg" },
+                        "allowed_profiles": { "arrayValue": { "values": [] } },
+                        "file_path": { "stringValue": "/Films/Inception.2010.mkv" }
+                    }
+                },
+                {
+                    "name": "projects/cinematex-test/databases/(default)/documents/media/bb",
+                    "fields": {
+                        "type": { "stringValue": "series" },
+                        "title": { "stringValue": "Breaking Bad" },
+                        "tmdb_id": { "integerValue": "1396" },
+                        "overview": { "stringValue": "Chimie" },
+                        "poster_url": { "stringValue": "https://img/bb.jpg" },
+                        "backdrop_url": { "stringValue": "https://img/bb_bg.jpg" },
+                        "allowed_profiles": { "arrayValue": { "values": [] } }
+                    }
+                },
+                {
+                    "name": "projects/cinematex-test/databases/(default)/documents/media/home-show",
+                    "fields": {
+                        "type": { "stringValue": "series" },
+                        "title": { "stringValue": "Vacances Famille" },
+                        "overview": { "stringValue": "Perso" },
+                        "poster_url": { "stringValue": "" },
+                        "backdrop_url": { "stringValue": "" },
+                        "allowed_profiles": { "arrayValue": { "values": [] } }
+                    }
+                }
+            ]
+        }),
+    );
+    routes.insert(
+        "/v1/projects/cinematex-test/databases/(default)/documents/media/bb/episodes".to_string(),
+        json!({
+            "documents": [
+                {
+                    "name": "projects/cinematex-test/databases/(default)/documents/media/bb/episodes/s01e01",
+                    "fields": {
+                        "season": { "integerValue": "1" },
+                        "episode": { "integerValue": "1" },
+                        "title": { "stringValue": "Pilot" },
+                        "file_path": { "stringValue": "/Series/BB/S01E01.mkv" }
+                    }
+                },
+                {
+                    "name": "projects/cinematex-test/databases/(default)/documents/media/bb/episodes/s01e02",
+                    "fields": {
+                        "season": { "integerValue": "1" },
+                        "episode": { "integerValue": "2" },
+                        "title": { "stringValue": "Cat's in the Bag..." },
+                        "file_path": { "stringValue": "/Series/BB/S01E02.mkv" }
+                    }
+                }
+            ]
+        }),
+    );
+    routes.insert(
+        "/v1/projects/cinematex-test/databases/(default)/documents/media/home-show/episodes"
+            .to_string(),
+        json!({
+            "documents": [
+                {
+                    "name": "projects/cinematex-test/databases/(default)/documents/media/home-show/episodes/s01e01",
+                    "fields": {
+                        "season": { "integerValue": "1" },
+                        "episode": { "integerValue": "1" },
+                        "title": { "stringValue": "Jour 1" },
+                        "file_path": { "stringValue": "/Series/Home/S01E01.mp4" }
+                    }
+                }
+            ]
+        }),
+    );
+
+    let (base, handle) = spawn_routed_json_mock(routes, 4);
+    let firebase_cfg = FirebaseSettings {
+        auth_base_url: "http://127.0.0.1:1".to_string(),
+        token_base_url: base.clone(),
+        firestore_base_url: base,
+    };
+    let http_cfg = HttpSettings {
+        connect_timeout_secs: 2,
+        request_timeout_secs: 5,
+    };
+    let mut client =
+        FirebaseClient::new("cinematex-test", "fake-api-key", &firebase_cfg, &http_cfg)
+            .unwrap()
+            .with_refresh_token("test-refresh");
+
+    let catalog = collect_existing_catalog(&mut client)
+        .await
+        .expect("collect catalog should succeed");
+
+    assert_eq!(
+        catalog.known_path,
+        HashSet::from([
+            "/Films/Inception.2010.mkv".to_string(),
+            "/Series/BB/S01E01.mkv".to_string(),
+            "/Series/BB/S01E02.mkv".to_string(),
+            "/Series/Home/S01E01.mp4".to_string(),
+        ])
+    );
+    assert_eq!(catalog.series_by_tmdb.len(), 1);
+    assert_eq!(catalog.series_by_tmdb.get(&1396), Some(&"bb".to_string()));
+    assert_eq!(
+        catalog.series_by_title.get("breaking bad"),
+        Some(&"bb".to_string())
+    );
+    assert_eq!(
+        catalog.series_by_title.get("vacances famille"),
+        Some(&"home-show".to_string())
+    );
+
+    let seen = handle.join().unwrap();
+    assert_eq!(seen.len(), 4);
 }
