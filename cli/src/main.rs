@@ -1,7 +1,6 @@
 #![forbid(unsafe_code)]
 #[expect(dead_code)]
 mod cli;
-#[cfg_attr(not(test), expect(dead_code))]
 mod concurrency;
 mod config;
 mod errors;
@@ -18,7 +17,7 @@ use crate::cli::Commands;
 use crate::config::{FileSecretStore, SecretStore, Settings};
 use crate::errors::{AppError, Result};
 use crate::firebase::FirebaseClient;
-use crate::freebox::{FileType, FreeboxClient};
+use crate::freebox::FreeboxClient;
 use clap::Parser;
 use std::io::{self, Write};
 #[tokio::main]
@@ -63,28 +62,48 @@ async fn main() -> Result<()> {
         Some(Commands::Torrent { .. }) => {
             todo!()
         }
-        Some(Commands::Scan { path }) => {
+        Some(Commands::Scan { path, profiles }) => {
             let secrets = FileSecretStore::default_store()?.load()?;
             let settings = Settings::load()?;
+
             let Some(app_token) = secrets.app_token.as_deref() else {
                 return Err(AppError::Config("token d'application invalide".to_string()));
             };
             let Some(target) = path.or(settings.freebox.media_root.clone()) else {
                 return Err(AppError::Config("chemin cible invalide".to_string()));
             };
+            let Some(refresh_token) = secrets.firebase_refresh_token.as_deref() else {
+                return Err(AppError::Config(
+                    "session Firebase manquante, lancez `cinematex auth`".into(),
+                ));
+            };
+            let (project_id, api_key) = config::firebase_env()?;
+            let tmdb_token = config::tmdb_token()?;
             let mut client = FreeboxClient::connect(&settings.freebox, &settings.http).await?;
             client.open_session(app_token).await?;
-            let res = client.list_dir(&target).await?;
-            for r in res {
-                match r.file_type {
-                    FileType::File => {
-                        println!("[FILE] {} ({} o)", r.name, r.size);
-                    }
-                    FileType::Dir => {
-                        println!("[DIR] {} ({})", r.name, r.decoded_path()?);
-                    }
-                }
-            }
+            let mut fb =
+                FirebaseClient::new(project_id, api_key, &settings.firebase, &settings.http)?
+                    .with_refresh_token(refresh_token);
+            let tmdb = tmdb::TmdbClient::new(tmdb_token, &settings.tmdb, &settings.http)?;
+            let report = indexer::index_directory(
+                &client,
+                &tmdb,
+                &mut fb,
+                &target,
+                &settings.indexer,
+                &profiles,
+            )
+            .await?;
+            println!(
+                "Scan terminé : {} vidéo(s) trouvée(s), {} déjà indexée(s), {} film(s) et {} épisode(s) ajouté(s), {} fiche(s) locale(s), {} demande(s) mise(s) à jour, {} fichier(s) ignoré(s).",
+                report.scanned,
+                report.skipped_existing,
+                report.indexed_movies,
+                report.indexed_episodes,
+                report.fallback_local,
+                report.fulfilled_requests,
+                report.unparsed,
+            )
         }
         Some(Commands::Profile { .. }) => {
             todo!()

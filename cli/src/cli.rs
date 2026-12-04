@@ -24,6 +24,9 @@ pub enum Commands {
     Scan {
         /// Chemin du dossier sur la Freebox (ex: /Disque dur/Films)
         path: Option<String>,
+        /// Profil pour le scan
+        #[arg(long = "profile")]
+        profiles: Vec<String>,
     },
     /// Gestion des profils utilisateurs
     Profile {

@@ -21,13 +21,37 @@ fn parses_scan_with_and_without_path() {
     let without = Cli::try_parse_from(["cinematex", "scan"]).unwrap();
     assert!(matches!(
         without.command,
-        Some(Commands::Scan { path: None })
+        Some(Commands::Scan {
+            path: None,
+            profiles
+        }) if profiles.is_empty()
     ));
 
     let with = Cli::try_parse_from(["cinematex", "scan", "/Freebox/Films"]).unwrap();
     assert!(matches!(
         with.command,
-        Some(Commands::Scan { path: Some(p) }) if p == "/Freebox/Films"
+        Some(Commands::Scan {
+            path: Some(p),
+            profiles
+        }) if p == "/Freebox/Films" && profiles.is_empty()
+    ));
+
+    let with_profiles = Cli::try_parse_from([
+        "cinematex",
+        "scan",
+        "/Freebox/Films",
+        "--profile",
+        "p1",
+        "--profile",
+        "p2",
+    ])
+    .unwrap();
+    assert!(matches!(
+        with_profiles.command,
+        Some(Commands::Scan {
+            path: Some(p),
+            profiles
+        }) if p == "/Freebox/Films" && profiles == vec!["p1", "p2"]
     ));
 }
 
