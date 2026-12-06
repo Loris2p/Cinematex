@@ -401,3 +401,39 @@ async fn array_union_propagates_firestore_http_error() {
 
     handle.join().unwrap();
 }
+
+#[tokio::test]
+async fn delete_document_sends_delete_with_bearer_token() {
+    let (base, handle) = spawn_mock_server(vec![MockResponse::ok_json(json!({}))]);
+
+    let mut client = authenticated_client(&base);
+    client.delete_document("profiles/p-1").await.unwrap();
+
+    let reqs = handle.join().unwrap();
+    assert_eq!(reqs.len(), 1);
+    assert!(reqs[0].starts_with(
+        "DELETE /v1/projects/cinematex-test/databases/(default)/documents/profiles/p-1 HTTP/1.1"
+    ));
+    assert!(
+        reqs[0]
+            .to_ascii_lowercase()
+            .contains("authorization: bearer cached-id-token")
+    );
+}
+
+#[tokio::test]
+async fn delete_document_propagates_firestore_http_error() {
+    let (base, handle) = spawn_mock_server(vec![MockResponse::status(
+        "403 Forbidden",
+        r#"{"error":{"code":403,"message":"Permission denied"}}"#,
+    )]);
+
+    let mut client = authenticated_client(&base);
+    let err = client.delete_document("profiles/p-1").await.unwrap_err();
+    assert!(matches!(
+        err,
+        AppError::Firestore(msg) if msg.contains("403") && msg.contains("Permission denied")
+    ));
+
+    handle.join().unwrap();
+}

@@ -181,6 +181,17 @@ impl FirebaseClient {
         self.commit_field_transforms(doc_path, vec![transform])
             .await
     }
+    pub async fn delete_document(&mut self, doc_path: &str) -> Result<()> {
+        let token = self.valid_id_token().await?.to_owned();
+        let resp = self
+            .http
+            .delete(self.firestore_url(doc_path))
+            .bearer_auth(token)
+            .send()
+            .await?;
+        parse_firebase_response::<serde_json::Value>(resp, AppError::Firestore).await?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
