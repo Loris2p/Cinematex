@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod admin;
 #[expect(dead_code)]
 mod cli;
 mod concurrency;
@@ -13,6 +14,10 @@ mod models;
 #[expect(dead_code)]
 mod tmdb;
 mod utils;
+use crate::admin::{
+    add_profile, grant_access, list_profile, list_requests, reject_request, remove_profile,
+    revoke_access,
+};
 use crate::cli::Commands;
 use crate::config::{FileSecretStore, SecretStore, Settings};
 use crate::errors::{AppError, Result};
@@ -20,6 +25,20 @@ use crate::firebase::FirebaseClient;
 use crate::freebox::FreeboxClient;
 use clap::Parser;
 use std::io::{self, Write};
+fn open_firebase() -> Result<FirebaseClient> {
+    let settings = Settings::load()?;
+    let secrets = FileSecretStore::default_store()?.load()?;
+    let Some(refresh_token) = secrets.firebase_refresh_token.as_deref() else {
+        return Err(AppError::Config(
+            "session Firebase invalide ou manquante, merci de de relancer cinematex auth".into(),
+        ));
+    };
+    let (project_id, api_key) = config::firebase_env()?;
+    Ok(
+        FirebaseClient::new(project_id, api_key, &settings.firebase, &settings.http)?
+            .with_refresh_token(refresh_token),
+    )
+}
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = cli::Cli::parse();
@@ -72,18 +91,10 @@ async fn main() -> Result<()> {
             let Some(target) = path.or(settings.freebox.media_root.clone()) else {
                 return Err(AppError::Config("chemin cible invalide".to_string()));
             };
-            let Some(refresh_token) = secrets.firebase_refresh_token.as_deref() else {
-                return Err(AppError::Config(
-                    "session Firebase manquante, lancez `cinematex auth`".into(),
-                ));
-            };
-            let (project_id, api_key) = config::firebase_env()?;
+            let mut fb = open_firebase()?;
             let tmdb_token = config::tmdb_token()?;
             let mut client = FreeboxClient::connect(&settings.freebox, &settings.http).await?;
             client.open_session(app_token).await?;
-            let mut fb =
-                FirebaseClient::new(project_id, api_key, &settings.firebase, &settings.http)?
-                    .with_refresh_token(refresh_token);
             let tmdb = tmdb::TmdbClient::new(tmdb_token, &settings.tmdb, &settings.http)?;
             let report = indexer::index_directory(
                 &client,
@@ -105,14 +116,81 @@ async fn main() -> Result<()> {
                 report.unparsed,
             )
         }
-        Some(Commands::Profile { .. }) => {
-            todo!()
+        Some(Commands::Profile { action }) => {
+            let mut fb = open_firebase()?;
+            match action {
+                cli::ProfileAction::Add {
+                    name,
+                    avatar_url,
+                    is_kid,
+                } => {
+                    add_profile(&mut fb, &name, &avatar_url, is_kid).await?;
+                    println!("profil créé avec succès");
+                }
+                cli::ProfileAction::List => {
+                    let res = list_profile(&mut fb).await?;
+                    let mut count = 0;
+                    for p in res {
+                        count += 1;
+                        println!(
+                            "{}) {} - {} - {}",
+                            count,
+                            p.id.as_deref().unwrap_or(""),
+                            p.name,
+                            if p.is_kid { "[Enfant]" } else { "" }
+                        )
+                    }
+                    println!("{} résultat(s)", count)
+                }
+                cli::ProfileAction::Rm { id } => {
+                    remove_profile(&mut fb, &id).await?;
+                    println!("Suppression du profil d'id `{}` effectuée avec succès", id);
+                }
+            }
         }
-        Some(Commands::Access { .. }) => {
-            todo!()
+        Some(Commands::Access { action }) => {
+            let mut fb = open_firebase()?;
+            match action {
+                cli::AccessAction::Grant {
+                    media_id,
+                    profile_id,
+                } => {
+                    grant_access(&mut fb, &media_id, &profile_id).await?;
+                    println!("accès accordé");
+                }
+                cli::AccessAction::Revoke {
+                    media_id,
+                    profile_id,
+                } => {
+                    revoke_access(&mut fb, &media_id, &profile_id).await?;
+                    println!("accès révoqué");
+                }
+            }
         }
-        Some(Commands::Request { .. }) => {
-            todo!()
+        Some(Commands::Request { action }) => {
+            let mut fb = open_firebase()?;
+            match action {
+                cli::RequestAction::List => {
+                    let res = list_requests(&mut fb).await?;
+                    let mut count = 0;
+                    for req in res {
+                        count += 1;
+                        let id = req.id.as_deref().unwrap_or("-");
+                        let progress = req
+                            .progress_percent
+                            .map(|p| format!(" ({p}%)"))
+                            .unwrap_or_default();
+                        println!(
+                            "{count}) {id} — [{}{progress}] ({}) {} (profil: {})",
+                            req.status, req.media_type, req.title, req.profile_id
+                        );
+                    }
+                    println!("{count} résultat(s)");
+                }
+                cli::RequestAction::Reject { id } => {
+                    reject_request(&mut fb, &id).await?;
+                }
+            }
         }
     }
     Ok(())

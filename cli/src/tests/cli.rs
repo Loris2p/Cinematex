@@ -89,8 +89,33 @@ fn parses_profile_access_and_request_subcommands() {
     assert!(matches!(
         add.command,
         Some(Commands::Profile {
-            action: ProfileAction::Add { name }
-        }) if name == "Alice"
+            action: ProfileAction::Add {
+                name,
+                avatar_url,
+                is_kid,
+            }
+        }) if name == "Alice" && avatar_url.is_empty() && !is_kid
+    ));
+
+    let add_kid = Cli::try_parse_from([
+        "cinematex",
+        "profile",
+        "add",
+        "Léo",
+        "--avatar",
+        "https://img/leo.png",
+        "--kid",
+    ])
+    .unwrap();
+    assert!(matches!(
+        add_kid.command,
+        Some(Commands::Profile {
+            action: ProfileAction::Add {
+                name,
+                avatar_url,
+                is_kid,
+            }
+        }) if name == "Léo" && avatar_url == "https://img/leo.png" && is_kid
     ));
 
     let list = Cli::try_parse_from(["cinematex", "profile", "list"]).unwrap();

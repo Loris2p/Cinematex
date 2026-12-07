@@ -61,7 +61,13 @@ pub enum TorrentAction {
 #[derive(Debug, Subcommand)]
 pub enum ProfileAction {
     /// Créer un nouveau profil
-    Add { name: String },
+    Add {
+        name: String,
+        #[arg(long = "avatar", default_value = "")]
+        avatar_url: String,
+        #[arg(long = "kid")]
+        is_kid: bool,
+    },
     /// Lister les profils existants
     List,
     /// Supprimer un profil par son ID Firestore
