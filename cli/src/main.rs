@@ -13,6 +13,7 @@ mod indexer;
 mod models;
 #[expect(dead_code)]
 mod tmdb;
+mod ui;
 mod utils;
 use crate::admin::{
     add_profile, grant_access, list_profile, list_requests, reject_request, remove_profile,
@@ -44,7 +45,7 @@ async fn main() -> Result<()> {
     let args = cli::Cli::parse();
     match args.command {
         None | Some(Commands::Ui) => {
-            println!("!TODO! Lancement TUI ... ")
+            ui::run().await?;
         }
         Some(Commands::Auth) => {
             let settings = Settings::load()?;
