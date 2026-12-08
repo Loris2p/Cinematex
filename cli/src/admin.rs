@@ -73,6 +73,16 @@ pub async fn reject_request(firebase: &mut FirebaseClient, id: &str) -> Result<(
         .await?;
     Ok(())
 }
+pub async fn accept_request(firebase: &mut FirebaseClient, id: &str) -> Result<()> {
+    let fields = FirestoreFields::from([(
+        "status".into(),
+        FirestoreValue::string(RequestStatus::Approved.as_str()),
+    )]);
+    firebase
+        .patch_fields(&format!("requests/{id}"), fields)
+        .await?;
+    Ok(())
+}
 
 #[cfg(test)]
 #[path = "tests/admin.rs"]

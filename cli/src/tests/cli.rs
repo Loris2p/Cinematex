@@ -165,6 +165,14 @@ fn parses_profile_access_and_request_subcommands() {
             action: RequestAction::Reject { id }
         }) if id == "r9"
     ));
+
+    let req_accept = Cli::try_parse_from(["cinematex", "request", "accept", "r9"]).unwrap();
+    assert!(matches!(
+        req_accept.command,
+        Some(Commands::Request {
+            action: RequestAction::Accept { id }
+        }) if id == "r9"
+    ));
 }
 
 #[test]

@@ -16,8 +16,8 @@ mod tmdb;
 mod ui;
 mod utils;
 use crate::admin::{
-    add_profile, grant_access, list_profile, list_requests, reject_request, remove_profile,
-    revoke_access,
+    accept_request, add_profile, grant_access, list_profile, list_requests, reject_request,
+    remove_profile, revoke_access,
 };
 use crate::cli::Commands;
 use crate::config::{FileSecretStore, SecretStore, Settings};
@@ -26,7 +26,7 @@ use crate::firebase::FirebaseClient;
 use crate::freebox::FreeboxClient;
 use clap::Parser;
 use std::io::{self, Write};
-fn open_firebase() -> Result<FirebaseClient> {
+pub(crate) fn open_firebase() -> Result<FirebaseClient> {
     let settings = Settings::load()?;
     let secrets = FileSecretStore::default_store()?.load()?;
     let Some(refresh_token) = secrets.firebase_refresh_token.as_deref() else {
@@ -191,6 +191,7 @@ async fn main() -> Result<()> {
                 cli::RequestAction::Reject { id } => {
                     reject_request(&mut fb, &id).await?;
                 }
+                cli::RequestAction::Accept { id } => accept_request(&mut fb, &id).await?,
             }
         }
     }

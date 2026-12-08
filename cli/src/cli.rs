@@ -92,6 +92,8 @@ pub enum RequestAction {
     List,
     /// Rejeter une demande par son ID Firestore
     Reject { id: String },
+    /// Accepter une demande par son ID Firestore
+    Accept { id: String },
 }
 
 #[cfg(test)]

@@ -302,3 +302,26 @@ async fn reject_request_patches_status_to_rejected() {
     let body: Value = serde_json::from_str(&reqs[1].body).unwrap();
     assert_eq!(body["fields"]["status"]["stringValue"], "rejected");
 }
+
+#[tokio::test]
+async fn accept_request_patches_status_to_approved() {
+    let (base, handle) = spawn_mock_firebase(vec![json!({
+        "name": "projects/cinematex-test/databases/(default)/documents/requests/r9",
+        "fields": {
+            "status": { "stringValue": "approved" }
+        }
+    })]);
+    let mut fb = test_firebase_client(&base);
+
+    accept_request(&mut fb, "r9").await.unwrap();
+
+    let reqs = handle.join().unwrap();
+    assert_eq!(reqs.len(), 2);
+    assert_eq!(reqs[1].method, "PATCH");
+    assert_eq!(
+        reqs[1].path,
+        "/v1/projects/cinematex-test/databases/(default)/documents/requests/r9?updateMask.fieldPaths=status"
+    );
+    let body: Value = serde_json::from_str(&reqs[1].body).unwrap();
+    assert_eq!(body["fields"]["status"]["stringValue"], "approved");
+}
