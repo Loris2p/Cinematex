@@ -4,7 +4,7 @@ use crate::{
         FirebaseClient,
         firestore::{FirestoreFields, FirestoreValue},
     },
-    models::{MediaRequest, Profile, RequestStatus},
+    models::{Media, MediaRequest, Profile, RequestStatus},
 };
 pub async fn list_profile(firebase: &mut FirebaseClient) -> Result<Vec<Profile>> {
     firebase.list_documents("profiles").await
@@ -83,7 +83,9 @@ pub async fn accept_request(firebase: &mut FirebaseClient, id: &str) -> Result<(
         .await?;
     Ok(())
 }
-
+pub async fn list_media(firebase: &mut FirebaseClient) -> Result<Vec<Media>> {
+    firebase.list_documents("media").await
+}
 #[cfg(test)]
 #[path = "tests/admin.rs"]
 mod tests;

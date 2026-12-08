@@ -325,3 +325,40 @@ async fn accept_request_patches_status_to_approved() {
     let body: Value = serde_json::from_str(&reqs[1].body).unwrap();
     assert_eq!(body["fields"]["status"]["stringValue"], "approved");
 }
+
+#[tokio::test]
+async fn list_media_decodes_media_from_firestore() {
+    let (base, handle) = spawn_mock_firebase(vec![json!({
+        "documents": [
+            {
+                "name": "projects/cinematex-test/databases/(default)/documents/media/m1",
+                "fields": {
+                    "type": { "stringValue": "movie" },
+                    "title": { "stringValue": "Inception" },
+                    "tmdb_id": { "integerValue": "27205" },
+                    "overview": { "stringValue": "Rêves" },
+                    "poster_url": { "stringValue": "" },
+                    "backdrop_url": { "stringValue": "" },
+                    "allowed_profiles": { "arrayValue": { "values": [{ "stringValue": "p1" }] } },
+                    "file_path": { "stringValue": "/Films/Inception.mkv" }
+                }
+            }
+        ]
+    })]);
+    let mut fb = test_firebase_client(&base);
+
+    let items = list_media(&mut fb).await.unwrap();
+
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].id.as_deref(), Some("m1"));
+    assert_eq!(items[0].title, "Inception");
+    assert_eq!(items[0].allowed_profiles, vec!["p1"]);
+
+    let reqs = handle.join().unwrap();
+    assert_eq!(reqs.len(), 2);
+    assert_eq!(reqs[1].method, "GET");
+    assert_eq!(
+        reqs[1].path,
+        "/v1/projects/cinematex-test/databases/(default)/documents/media"
+    );
+}

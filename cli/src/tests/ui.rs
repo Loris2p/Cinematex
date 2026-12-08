@@ -1,5 +1,5 @@
 use super::*;
-use crate::models::{MediaRequest, MediaType, RequestStatus};
+use crate::models::{Media, MediaRequest, MediaType, Profile, RequestStatus};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
 use ratatui::{Terminal, backend::TestBackend};
 
@@ -193,4 +193,147 @@ fn draw_requests_tab_renders_list_and_detail_panel() {
     assert!(rendered.contains("Inception"));
     assert!(rendered.contains("Détails"));
     assert!(rendered.contains("27205"));
+}
+
+fn sample_media(id: &str, title: &str, allowed: Vec<&str>) -> Media {
+    Media {
+        id: Some(id.to_string()),
+        media_type: MediaType::Movie,
+        title: title.to_string(),
+        tmdb_id: Some(27205),
+        overview: String::new(),
+        poster_url: String::new(),
+        backdrop_url: String::new(),
+        allowed_profiles: allowed.into_iter().map(String::from).collect(),
+        file_path: Some(format!("/Films/{title}.mkv")),
+    }
+}
+
+fn sample_profile(id: &str, name: &str, is_kid: bool) -> Profile {
+    Profile {
+        id: Some(id.to_string()),
+        name: name.to_string(),
+        avatar_url: String::new(),
+        is_kid,
+        preferred_audio_lang: None,
+        preferred_subtitle_lang: None,
+    }
+}
+
+#[test]
+fn catalog_tab_focus_toggle_and_grant_revoke_commands() {
+    let mut state = AppState::new();
+    state.active_tab = Tab::Catalog;
+    state.apply_event(AppEvent::MediaLoaded(Ok(vec![
+        sample_media("m1", "Inception", vec!["p1"]),
+        sample_media("m2", "Dune", vec![]),
+    ])));
+    state.apply_event(AppEvent::ProfilesLoaded(Ok(vec![
+        sample_profile("p1", "Loris", false),
+        sample_profile("p2", "Léo", true),
+    ])));
+
+    assert!(!state.catalog_focus_profiles);
+    assert_eq!(state.selected_media, 0);
+
+    // Switch focus to profiles panel (`p`).
+    assert_eq!(state.handle_key(press(KeyCode::Char('p'))), None);
+    assert!(state.catalog_focus_profiles);
+
+    // p1 is allowed on m1 -> Space revokes.
+    assert_eq!(
+        state.handle_key(press(KeyCode::Char(' '))),
+        Some(UiCommand::RevokeAccess {
+            media_id: "m1".into(),
+            profile_id: "p1".into(),
+        })
+    );
+
+    // Move to p2 (not allowed on m1) -> Enter grants.
+    assert_eq!(state.handle_key(press(KeyCode::Down)), None);
+    assert_eq!(state.selected_catalog_profile, 1);
+    assert_eq!(
+        state.handle_key(press(KeyCode::Enter)),
+        Some(UiCommand::GrantAccess {
+            media_id: "m1".into(),
+            profile_id: "p2".into(),
+        })
+    );
+
+    // Refresh catalog.
+    assert_eq!(
+        state.handle_key(press(KeyCode::Char('r'))),
+        Some(UiCommand::RefreshCatalog)
+    );
+}
+
+#[test]
+fn profiles_tab_form_input_prevents_global_quit_and_submits() {
+    let mut state = AppState::new();
+    state.active_tab = Tab::Profiles;
+    state.apply_event(AppEvent::ProfilesLoaded(Ok(vec![sample_profile(
+        "p1", "Loris", false,
+    )])));
+
+    // Open creation form (`n`).
+    assert_eq!(state.handle_key(press(KeyCode::Char('n'))), None);
+    assert!(state.new_profile.is_some());
+
+    // Typing 'q' inside the name must NOT quit the app!
+    for ch in ['Q', 'u', 'i', 'n', 'n'] {
+        assert_eq!(state.handle_key(press(KeyCode::Char(ch))), None);
+    }
+    assert!(!state.should_quit);
+
+    // Backspace + retype + Tab toggles kid flag.
+    assert_eq!(state.handle_key(press(KeyCode::Backspace)), None);
+    assert_eq!(state.handle_key(press(KeyCode::Char('n'))), None);
+    assert_eq!(state.handle_key(press(KeyCode::Tab)), None);
+
+    // Submit with Enter.
+    assert_eq!(
+        state.handle_key(press(KeyCode::Enter)),
+        Some(UiCommand::AddProfile {
+            name: "Quinn".into(),
+            is_kid: true,
+        })
+    );
+    assert!(state.new_profile.is_none());
+
+    // Remove selected profile.
+    assert_eq!(
+        state.handle_key(press(KeyCode::Char('x'))),
+        Some(UiCommand::RemoveProfile("p1".into()))
+    );
+}
+
+#[test]
+fn draw_catalog_and_profiles_tabs_render_cleanly() {
+    let mut state = AppState::new();
+    state.apply_event(AppEvent::MediaLoaded(Ok(vec![sample_media(
+        "m1",
+        "Inception",
+        vec!["p1"],
+    )])));
+    state.apply_event(AppEvent::ProfilesLoaded(Ok(vec![
+        sample_profile("p1", "Loris", false),
+        sample_profile("p2", "Léo", true),
+    ])));
+
+    state.active_tab = Tab::Catalog;
+    let catalog = render_to_string(&state, 120, 24);
+    assert!(catalog.contains("Catalogue (1)"));
+    assert!(catalog.contains("Inception"));
+    assert!(catalog.contains("[x] Loris"));
+    assert!(catalog.contains("[ ] Léo"));
+
+    state.active_tab = Tab::Profiles;
+    state.new_profile = Some(app::NewProfileForm {
+        name: "Alice".into(),
+        is_kid: true,
+    });
+    let profiles = render_to_string(&state, 120, 24);
+    assert!(profiles.contains("Profils (2)"));
+    assert!(profiles.contains("Nouveau profil"));
+    assert!(profiles.contains("Alice_"));
 }

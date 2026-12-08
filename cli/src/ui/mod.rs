@@ -1,9 +1,12 @@
 pub mod app;
 
 use crate::{
-    admin::{accept_request, list_requests, reject_request},
+    admin::{
+        accept_request, add_profile, grant_access, list_media, list_profile, list_requests,
+        reject_request, remove_profile, revoke_access,
+    },
     errors::Result,
-    models::RequestStatus,
+    models::{MediaType, RequestStatus},
     open_firebase,
     ui::app::{AppEvent, AppState, Tab, UiCommand},
 };
@@ -31,6 +34,7 @@ async fn run_loop(terminal: &mut DefaultTerminal) -> Result<()> {
 
     state.loading = true;
     spawn_command(UiCommand::RefreshRequests, tx.clone());
+    spawn_command(UiCommand::RefreshCatalog, tx.clone());
 
     loop {
         terminal.draw(|frame| draw(frame, &state))?;
@@ -102,6 +106,72 @@ fn spawn_command(cmd: UiCommand, tx: mpsc::UnboundedSender<AppEvent>) {
                     let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
                 }
             },
+            UiCommand::RefreshCatalog => {
+                let media_res = list_media(&mut fb).await.map_err(|e| e.to_string());
+                let _ = tx.send(AppEvent::MediaLoaded(media_res));
+                let profiles_res = list_profile(&mut fb).await.map_err(|e| e.to_string());
+                let _ = tx.send(AppEvent::ProfilesLoaded(profiles_res));
+            }
+            UiCommand::GrantAccess {
+                media_id,
+                profile_id,
+            } => match grant_access(&mut fb, &media_id, &profile_id).await {
+                Ok(()) => {
+                    let res = list_media(&mut fb).await.map_err(|e| e.to_string());
+                    let _ = tx.send(AppEvent::MediaLoaded(res));
+                    let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
+                        "Accès accordé ({profile_id} → {media_id})."
+                    ))));
+                }
+                Err(err) => {
+                    let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
+                }
+            },
+            UiCommand::RevokeAccess {
+                media_id,
+                profile_id,
+            } => match revoke_access(&mut fb, &media_id, &profile_id).await {
+                Ok(()) => {
+                    let res = list_media(&mut fb).await.map_err(|e| e.to_string());
+                    let _ = tx.send(AppEvent::MediaLoaded(res));
+                    let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
+                        "Accès révoqué ({profile_id} ↛ {media_id})."
+                    ))));
+                }
+                Err(err) => {
+                    let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
+                }
+            },
+            UiCommand::RefreshProfiles => {
+                let res = list_profile(&mut fb).await.map_err(|e| e.to_string());
+                let _ = tx.send(AppEvent::ProfilesLoaded(res));
+            }
+            UiCommand::AddProfile { name, is_kid } => {
+                match add_profile(&mut fb, &name, "", is_kid).await {
+                    Ok(_) => {
+                        let res = list_profile(&mut fb).await.map_err(|e| e.to_string());
+                        let _ = tx.send(AppEvent::ProfilesLoaded(res));
+                        let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
+                            "Profil `{name}` créé."
+                        ))));
+                    }
+                    Err(err) => {
+                        let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
+                    }
+                }
+            }
+            UiCommand::RemoveProfile(id) => match remove_profile(&mut fb, &id).await {
+                Ok(()) => {
+                    let res = list_profile(&mut fb).await.map_err(|e| e.to_string());
+                    let _ = tx.send(AppEvent::ProfilesLoaded(res));
+                    let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
+                        "Profil `{id}` supprimé."
+                    ))));
+                }
+                Err(err) => {
+                    let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
+                }
+            },
         }
     });
 }
@@ -139,23 +209,13 @@ pub fn draw(frame: &mut Frame, state: &AppState) {
     match state.active_tab {
         Tab::Home => draw_home(frame, body, state),
         Tab::Requests => draw_requests(frame, body, state),
-        Tab::Catalog => draw_placeholder(
-            frame,
-            body,
-            state.active_tab.title(),
-            "Onglet Catalogue & Droits — à brancher (étape 5.3).",
-        ),
-        Tab::Profiles => draw_placeholder(
-            frame,
-            body,
-            state.active_tab.title(),
-            "Onglet Profils — à brancher (étape 5.3).",
-        ),
+        Tab::Catalog => draw_catalog(frame, body, state),
+        Tab::Profiles => draw_profiles(frame, body, state),
         Tab::Scan => draw_placeholder(
             frame,
             body,
             state.active_tab.title(),
-            "Onglet Scan — à brancher (étape 5.3).",
+            "Onglet Scan — à brancher (étape 5.4).",
         ),
         Tab::Torrents => draw_placeholder(
             frame,
@@ -165,11 +225,21 @@ pub fn draw(frame: &mut Frame, state: &AppState) {
         ),
     }
 
-    let default_hint = match state.active_tab {
-        Tab::Requests => {
-            "↑/↓ ou j/k : naviguer | a : approuver | x : rejeter | r : rafraîchir | q : quitter"
+    let default_hint = if state.new_profile.is_some() {
+        "Saisie profil : Tab = enfant | Entrée = créer | Esc = annuler"
+    } else {
+        match state.active_tab {
+            Tab::Requests => {
+                "↑/↓ ou j/k : naviguer | a : approuver | x : rejeter | r : rafraîchir | q : quitter"
+            }
+            Tab::Catalog => {
+                "↑/↓ : naviguer | p : changer panneau | Espace/Entrée : basculer accès | r : rafraîchir"
+            }
+            Tab::Profiles => {
+                "↑/↓ ou j/k : naviguer | n : nouveau profil | x : supprimer | r : rafraîchir"
+            }
+            _ => "Tab/←/→ ou 1-6 : onglets | q/Esc : quitter",
         }
-        _ => "Tab/←/→ ou 1-6 : onglets | q/Esc : quitter",
     };
     let footer_text = state.status_message.as_deref().unwrap_or(default_hint);
     let footer_widget = Paragraph::new(footer_text).block(Block::bordered());
@@ -187,10 +257,22 @@ fn draw_home(frame: &mut Frame, area: Rect, state: &AppState) {
         .iter()
         .filter(|r| r.status == RequestStatus::Pending)
         .count();
+    let movies = state
+        .media
+        .iter()
+        .filter(|m| m.media_type == MediaType::Movie)
+        .count();
+    let series = state
+        .media
+        .iter()
+        .filter(|m| m.media_type == MediaType::Series)
+        .count();
     let text = format!(
         "Bienvenue dans Cinematex Admin TUI.\n\n\
          Résumé :\n\
-           Demandes : {} ({} en attente)\n\n\
+           Demandes  : {} ({} en attente)\n\
+           Catalogue : {} ({} film(s), {} série(s))\n\
+           Profils   : {}\n\n\
          Raccourcis clavier :\n\
            Tab / →        Onglet suivant\n\
            Shift+Tab / ←  Onglet précédent\n\
@@ -198,6 +280,10 @@ fn draw_home(frame: &mut Frame, area: Rect, state: &AppState) {
            q / Esc / ^C   Quitter",
         state.requests.len(),
         pending,
+        state.media.len(),
+        movies,
+        series,
+        state.profiles.len(),
     );
     let widget = Paragraph::new(text).block(Block::bordered().title(" Accueil "));
     frame.render_widget(widget, area);
@@ -272,6 +358,190 @@ fn draw_requests(frame: &mut Frame, area: Rect, state: &AppState) {
         .wrap(Wrap { trim: false })
         .block(Block::bordered().title(" Détails "));
     frame.render_widget(detail, detail_area);
+}
+
+fn draw_catalog(frame: &mut Frame, area: Rect, state: &AppState) {
+    let [list_area, right_area] =
+        Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(area);
+    let [info_area, rights_area] =
+        Layout::vertical([Constraint::Length(8), Constraint::Min(0)]).areas(right_area);
+
+    let active_border = Style::default().fg(Color::Yellow);
+    let media_block = Block::bordered()
+        .title(format!(" Catalogue ({}) ", state.media.len()))
+        .border_style(if !state.catalog_focus_profiles {
+            active_border
+        } else {
+            Style::default()
+        });
+
+    if state.media.is_empty() {
+        let empty = Paragraph::new("Aucun média indexé. Appuyez sur `r` pour rafraîchir.")
+            .block(media_block);
+        frame.render_widget(empty, list_area);
+    } else {
+        let items: Vec<ListItem> = state
+            .media
+            .iter()
+            .map(|m| {
+                ListItem::new(format!(
+                    "[{}] {} ({} profil(s))",
+                    m.media_type,
+                    m.title,
+                    m.allowed_profiles.len()
+                ))
+            })
+            .collect();
+        let list = List::new(items)
+            .block(media_block)
+            .highlight_style(
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            )
+            .highlight_symbol("▸ ");
+        let mut list_state = ListState::default().with_selected(Some(state.selected_media));
+        frame.render_stateful_widget(list, list_area, &mut list_state);
+    }
+
+    let info_text = match state.selected_media() {
+        Some(m) => format!(
+            "ID      : {}\n\
+             Titre   : {}\n\
+             Type    : {}\n\
+             TMDB ID : {}\n\
+             Fichier : {}",
+            m.id.as_deref().unwrap_or("-"),
+            m.title,
+            m.media_type,
+            m.tmdb_id
+                .map(|id| id.to_string())
+                .unwrap_or_else(|| "-".into()),
+            m.file_path.as_deref().unwrap_or("(série)"),
+        ),
+        None => "Sélectionnez un média.".to_string(),
+    };
+    let info = Paragraph::new(info_text)
+        .wrap(Wrap { trim: false })
+        .block(Block::bordered().title(" Détails média "));
+    frame.render_widget(info, info_area);
+
+    let rights_block = Block::bordered()
+        .title(" Droits d'accès ([p] focus, [Espace] basculer) ")
+        .border_style(if state.catalog_focus_profiles {
+            active_border
+        } else {
+            Style::default()
+        });
+
+    if state.profiles.is_empty() {
+        let empty = Paragraph::new("Aucun profil disponible.").block(rights_block);
+        frame.render_widget(empty, rights_area);
+    } else {
+        let allowed = state
+            .selected_media()
+            .map(|m| m.allowed_profiles.as_slice())
+            .unwrap_or(&[]);
+        let items: Vec<ListItem> = state
+            .profiles
+            .iter()
+            .map(|p| {
+                let checked =
+                    p.id.as_deref()
+                        .is_some_and(|id| allowed.iter().any(|a| a == id));
+                let mark = if checked { "[x]" } else { "[ ]" };
+                let kid = if p.is_kid { " [Enfant]" } else { "" };
+                ListItem::new(format!("{mark} {}{kid}", p.name))
+            })
+            .collect();
+        let list = List::new(items)
+            .block(rights_block)
+            .highlight_style(
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            )
+            .highlight_symbol("▸ ");
+        let mut list_state =
+            ListState::default().with_selected(Some(state.selected_catalog_profile));
+        frame.render_stateful_widget(list, rights_area, &mut list_state);
+    }
+}
+
+fn draw_profiles(frame: &mut Frame, area: Rect, state: &AppState) {
+    let [list_area, detail_area] =
+        Layout::horizontal([Constraint::Percentage(55), Constraint::Percentage(45)]).areas(area);
+
+    if state.profiles.is_empty() {
+        let empty = Paragraph::new(
+            "Aucun profil. Appuyez sur `n` pour en créer un ou `r` pour rafraîchir.",
+        )
+        .block(Block::bordered().title(" Profils "));
+        frame.render_widget(empty, list_area);
+    } else {
+        let items: Vec<ListItem> = state
+            .profiles
+            .iter()
+            .map(|p| {
+                let kid = if p.is_kid { " [Enfant]" } else { "" };
+                ListItem::new(format!("{}{kid}", p.name))
+            })
+            .collect();
+        let list = List::new(items)
+            .block(Block::bordered().title(format!(" Profils ({}) ", state.profiles.len())))
+            .highlight_style(
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            )
+            .highlight_symbol("▸ ");
+        let mut list_state = ListState::default().with_selected(Some(state.selected_profile));
+        frame.render_stateful_widget(list, list_area, &mut list_state);
+    }
+
+    if let Some(form) = &state.new_profile {
+        let kid_mark = if form.is_kid { "[x]" } else { "[ ]" };
+        let form_text = format!(
+            "Création d'un nouveau profil\n\n\
+             Nom           : {}_\n\
+             Profil enfant : {kid_mark}  (Tab pour basculer)\n\n\
+             [Entrée] Créer   [Esc] Annuler",
+            form.name
+        );
+        let form_widget = Paragraph::new(form_text).wrap(Wrap { trim: false }).block(
+            Block::bordered()
+                .title(" Nouveau profil ")
+                .border_style(Style::default().fg(Color::Yellow)),
+        );
+        frame.render_widget(form_widget, detail_area);
+    } else {
+        let detail_text = match state.selected_profile() {
+            Some(p) => format!(
+                "ID          : {}\n\
+                 Nom         : {}\n\
+                 Enfant      : {}\n\
+                 Avatar      : {}\n\
+                 Audio préf. : {}\n\
+                 Sous-titres : {}\n\n\
+                 Actions : [n] Nouveau  [x] Supprimer  [r] Rafraîchir",
+                p.id.as_deref().unwrap_or("-"),
+                p.name,
+                if p.is_kid { "Oui" } else { "Non" },
+                if p.avatar_url.is_empty() {
+                    "-"
+                } else {
+                    &p.avatar_url
+                },
+                p.preferred_audio_lang.as_deref().unwrap_or("-"),
+                p.preferred_subtitle_lang.as_deref().unwrap_or("-"),
+            ),
+            None => "Sélectionnez un profil ou appuyez sur `n` pour en créer un.".to_string(),
+        };
+        let detail = Paragraph::new(detail_text)
+            .wrap(Wrap { trim: false })
+            .block(Block::bordered().title(" Détails profil "));
+        frame.render_widget(detail, detail_area);
+    }
 }
 
 #[cfg(test)]
