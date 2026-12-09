@@ -1,3 +1,6 @@
+//! Opérations métier d'administration sur Firestore (profils, droits d'accès,
+//! demandes de programmes et suppression récursive ou par saison de médias).
+
 use crate::{
     errors::{AppError, Result},
     firebase::{

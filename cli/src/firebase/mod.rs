@@ -1,3 +1,6 @@
+//! Client REST Firebase Auth (connexion Admin, rafraîchissement automatique d'`id_token`)
+//! et client Firestore REST (CRUD paginé et transformations atomiques `fieldTransforms`).
+
 pub mod firestore;
 mod firestore_client;
 mod firestore_transforms;

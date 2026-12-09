@@ -1,3 +1,5 @@
+//! Définition des commandes et options CLI avec `clap` (`derive`).
+
 use clap::{Parser, Subcommand};
 
 #[derive(Debug, Parser)]

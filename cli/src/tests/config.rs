@@ -211,3 +211,55 @@ fn settings_from_toml_returns_toml_error_on_invalid_input() {
     let err = Settings::from_toml("[freebox\nbase_url = ").unwrap_err();
     assert!(matches!(err, AppError::TomlDe(_)));
 }
+
+#[test]
+fn resolve_env_helpers_validate_missing_empty_and_present_values() {
+    assert_eq!(
+        resolve_firebase_env(Some("proj"), Some("key")).unwrap(),
+        ("proj", "key")
+    );
+    assert!(matches!(
+        resolve_firebase_env(None, Some("key")),
+        Err(AppError::Config(_))
+    ));
+    assert!(matches!(
+        resolve_firebase_env(Some(""), Some("key")),
+        Err(AppError::Config(_))
+    ));
+    assert!(matches!(
+        resolve_firebase_env(Some("proj"), None),
+        Err(AppError::Config(_))
+    ));
+    assert!(matches!(
+        resolve_firebase_env(Some("proj"), Some("")),
+        Err(AppError::Config(_))
+    ));
+
+    assert_eq!(resolve_tmdb_token(Some("tok")).unwrap(), "tok");
+    assert!(matches!(resolve_tmdb_token(None), Err(AppError::Config(_))));
+    assert!(matches!(
+        resolve_tmdb_token(Some("")),
+        Err(AppError::Config(_))
+    ));
+
+    // Also exercise public wrappers & default_store (valid or Config err depending on compile env).
+    let _ = firebase_env();
+    let _ = tmdb_token();
+    let _ = FileSecretStore::default_store();
+}
+
+#[test]
+fn config_dir_from_prefers_home_then_userprofile_else_errors() {
+    assert_eq!(
+        config_dir_from(Some("/home/alice".into()), Some("C:\\Users\\a".into())).unwrap(),
+        PathBuf::from("/home/alice/.config/cinematex")
+    );
+    assert_eq!(
+        config_dir_from(None, Some("/users/bob".into())).unwrap(),
+        PathBuf::from("/users/bob/.config/cinematex")
+    );
+    assert!(matches!(
+        config_dir_from(None, None),
+        Err(AppError::Config(_))
+    ));
+}
