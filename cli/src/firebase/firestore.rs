@@ -97,6 +97,8 @@ impl FirestoreDocument {
 pub struct ListDocumentsResponse {
     #[serde(default)]
     pub documents: Vec<FirestoreDocument>,
+    #[serde(default, rename = "nextPageToken")]
+    pub next_page_token: Option<String>,
 }
 
 #[expect(clippy::enum_variant_names)]

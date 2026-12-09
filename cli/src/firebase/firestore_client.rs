@@ -19,16 +19,35 @@ impl FirebaseClient {
         &mut self,
         collection_path: &str,
     ) -> Result<Vec<T>> {
-        let token = self.valid_id_token().await?.to_owned();
-        let resp = self
-            .http
-            .get(self.firestore_url(collection_path))
-            .bearer_auth(token)
-            .send()
-            .await?;
-        let data =
-            parse_firebase_response::<ListDocumentsResponse>(resp, AppError::Firestore).await?;
-        data.documents.iter().map(T::from_document).collect()
+        let url = self.firestore_url(collection_path);
+        let mut items = Vec::new();
+        let mut page_token: Option<String> = None;
+
+        loop {
+            let token = self.valid_id_token().await?.to_owned();
+            let mut query: Vec<(&str, &str)> = vec![("pageSize", "300")];
+            if let Some(pt) = page_token.as_deref() {
+                query.push(("pageToken", pt));
+            }
+            let resp = self
+                .http
+                .get(&url)
+                .bearer_auth(token)
+                .query(&query)
+                .send()
+                .await?;
+            let data =
+                parse_firebase_response::<ListDocumentsResponse>(resp, AppError::Firestore).await?;
+            for doc in &data.documents {
+                items.push(T::from_document(doc)?);
+            }
+            match data.next_page_token {
+                Some(next) if !next.is_empty() => page_token = Some(next),
+                _ => break,
+            }
+        }
+
+        Ok(items)
     }
     pub async fn get_document<T: FirestoreModel>(&mut self, doc_path: &str) -> Result<Option<T>> {
         let token = self.valid_id_token().await?.to_owned();

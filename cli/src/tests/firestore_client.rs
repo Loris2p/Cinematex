@@ -112,13 +112,60 @@ async fn list_documents_sends_bearer_token_and_decodes_models() {
     let reqs = handle.join().unwrap();
     assert_eq!(reqs.len(), 1);
     assert!(reqs[0].starts_with(
-        "GET /v1/projects/cinematex-test/databases/(default)/documents/profiles HTTP/1.1"
+        "GET /v1/projects/cinematex-test/databases/(default)/documents/profiles?pageSize=300 HTTP/1.1"
     ));
     assert!(
         reqs[0]
             .to_ascii_lowercase()
             .contains("authorization: bearer cached-id-token")
     );
+}
+
+#[tokio::test]
+async fn list_documents_follows_next_page_token_until_exhausted() {
+    let (base, handle) = spawn_mock_server(vec![
+        MockResponse::ok_json(json!({
+            "documents": [
+                {
+                    "name": "projects/cinematex-test/databases/(default)/documents/profiles/p1",
+                    "fields": {
+                        "name": { "stringValue": "Loris" },
+                        "avatar_url": { "stringValue": "" },
+                        "is_kid": { "booleanValue": false }
+                    }
+                }
+            ],
+            "nextPageToken": "tok-page-2"
+        })),
+        MockResponse::ok_json(json!({
+            "documents": [
+                {
+                    "name": "projects/cinematex-test/databases/(default)/documents/profiles/p2",
+                    "fields": {
+                        "name": { "stringValue": "Léo" },
+                        "avatar_url": { "stringValue": "" },
+                        "is_kid": { "booleanValue": true }
+                    }
+                }
+            ]
+        })),
+    ]);
+
+    let mut client = authenticated_client(&base);
+    let profiles: Vec<Profile> = client.list_documents("profiles").await.unwrap();
+
+    assert_eq!(profiles.len(), 2);
+    assert_eq!(profiles[0].id.as_deref(), Some("p1"));
+    assert_eq!(profiles[1].id.as_deref(), Some("p2"));
+
+    let reqs = handle.join().unwrap();
+    assert_eq!(reqs.len(), 2);
+    assert!(reqs[0].starts_with(
+        "GET /v1/projects/cinematex-test/databases/(default)/documents/profiles?pageSize=300 HTTP/1.1"
+    ));
+    assert!(reqs[1].starts_with(
+        "GET /v1/projects/cinematex-test/databases/(default)/documents/profiles?pageSize=300&pageToken=tok-page-2 HTTP/1.1"
+    ));
 }
 
 #[tokio::test]

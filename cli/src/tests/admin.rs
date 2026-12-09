@@ -165,7 +165,7 @@ async fn list_profile_decodes_profiles_from_firestore() {
     assert_eq!(reqs[1].method, "GET");
     assert_eq!(
         reqs[1].path,
-        "/v1/projects/cinematex-test/databases/(default)/documents/profiles"
+        "/v1/projects/cinematex-test/databases/(default)/documents/profiles?pageSize=300"
     );
 }
 
@@ -276,7 +276,7 @@ async fn list_requests_decodes_media_requests() {
     assert_eq!(reqs[1].method, "GET");
     assert_eq!(
         reqs[1].path,
-        "/v1/projects/cinematex-test/databases/(default)/documents/requests"
+        "/v1/projects/cinematex-test/databases/(default)/documents/requests?pageSize=300"
     );
 }
 
@@ -359,6 +359,6 @@ async fn list_media_decodes_media_from_firestore() {
     assert_eq!(reqs[1].method, "GET");
     assert_eq!(
         reqs[1].path,
-        "/v1/projects/cinematex-test/databases/(default)/documents/media"
+        "/v1/projects/cinematex-test/databases/(default)/documents/media?pageSize=300"
     );
 }
