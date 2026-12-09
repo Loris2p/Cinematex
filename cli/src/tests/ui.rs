@@ -330,7 +330,7 @@ fn draw_catalog_and_profiles_tabs_render_cleanly() {
     assert!(catalog.contains("[ ] Léo"));
 
     state.active_tab = Tab::Profiles;
-    state.new_profile = Some(app::NewProfileForm {
+    state.new_profile = Some(state::NewProfileForm {
         name: "Alice".into(),
         is_kid: true,
     });
