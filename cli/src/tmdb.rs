@@ -1,3 +1,5 @@
+//! Client API TMDB v3 (`/search/movie`, `/search/tv`, détails de saisons et URLs de jaquettes).
+
 use crate::config::{HttpSettings, TmdbSettings};
 use crate::errors::{AppError, Result};
 use serde::{Deserialize, de::DeserializeOwned};

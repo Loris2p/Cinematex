@@ -1,3 +1,7 @@
+//! Pipeline d'indexation vidéo Freebox → TMDB → Firestore :
+//! parsing regex des noms de fichiers, scan récursif borné, déduplication,
+//! enrichissement TMDB (avec fallback local) et détection/nettoyage des médias disparus.
+
 pub mod cleanup;
 pub mod enrich;
 pub mod parser;

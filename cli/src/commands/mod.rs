@@ -1,3 +1,5 @@
+//! Dispatch des sous-commandes CLI (`auth`, `scan`, `media`, `profile`, `access`, `request`, `ui`).
+
 mod admin;
 mod auth;
 mod scan;

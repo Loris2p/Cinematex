@@ -1,3 +1,6 @@
+//! Configuration non sensible embarquée (`config.toml`), variables d'instance
+//! injectées à la compilation (`.env`) et stockage sécurisé des secrets (`0600` + `zeroize`).
+
 use crate::errors::{AppError, Result};
 use serde::{Deserialize, Serialize};
 use std::fmt::Formatter;

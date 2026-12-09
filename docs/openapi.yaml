@@ -176,6 +176,49 @@ paths:
               schema:
                 $ref: "#/components/schemas/FreeboxListDirEnvelope"
 
+  /api/v{major}/storage/partition/:
+    get:
+      tags:
+        - Freebox OS v16
+      summary: Lister les partitions de stockage montées sur la Freebox
+      description: |
+        Retourne l'espace total, utilisé et libre des partitions montées (utilisé par le tableau de bord TUI).
+      operationId: freeboxListPartitions
+      servers:
+        - url: http://mafreebox.freebox.fr
+      security:
+        - freeboxSession: []
+      parameters:
+        - $ref: "#/components/parameters/FreeboxMajor"
+      responses:
+        "200":
+          description: Liste des partitions Freebox.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  result:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        label:
+                          type: string
+                        state:
+                          type: string
+                        total_bytes:
+                          type: integer
+                          format: int64
+                        used_bytes:
+                          type: integer
+                          format: int64
+                        free_bytes:
+                          type: integer
+                          format: int64
+
   /v1/accounts:signInWithPassword:
     post:
       tags:
@@ -269,6 +312,19 @@ paths:
           in: path
           required: true
           description: Nom de la collection (ou chemin de sous-collection relatif à `documents/`).
+          schema:
+            type: string
+        - name: pageSize
+          in: query
+          required: false
+          description: Nombre maximal de documents par page (le CLI utilise `300` et boucle sur `nextPageToken`).
+          schema:
+            type: integer
+            default: 300
+        - name: pageToken
+          in: query
+          required: false
+          description: Jeton de pagination retourné dans `nextPageToken` de la page précédente.
           schema:
             type: string
       responses:
@@ -409,6 +465,41 @@ paths:
                 $ref: "#/components/schemas/FirestoreDocument"
         "403":
           description: Écriture refusée par `firestore.rules`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirebaseErrorEnvelope"
+    delete:
+      tags:
+        - Firestore REST
+      summary: Supprimer un document Firestore
+      description: |
+        Supprime uniquement le document ciblé. Firestore ne supprime **pas** les sous-collections
+        (ex. `media/{id}/episodes`) : les documents enfants doivent être supprimés explicitement au préalable.
+      operationId: firestoreDeleteDocument
+      servers:
+        - url: https://firestore.googleapis.com
+      security:
+        - firebaseBearer: []
+      parameters:
+        - $ref: "#/components/parameters/FirebaseProjectId"
+        - name: collection_id
+          in: path
+          required: true
+          description: Nom de la collection (ou chemin de sous-collection).
+          schema:
+            type: string
+        - name: document_id
+          in: path
+          required: true
+          description: Identifiant du document à supprimer.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Document supprimé (objet vide `{}`).
+        "403":
+          description: Suppression refusée par `firestore.rules`.
           content:
             application/json:
               schema:

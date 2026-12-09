@@ -1,3 +1,7 @@
+//! Point d'entrée du CLI / TUI d'administration **Cinematex**.
+//!
+//! Sans sous-commande, lance l'interface interactive TUI (`cinematex ui`).
+
 #![forbid(unsafe_code)]
 
 mod admin;

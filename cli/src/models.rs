@@ -1,3 +1,5 @@
+//! Modèles métier fortement typés partagés avec Firestore (`Profile`, `Media`, `Episode`, `MediaRequest`).
+
 use crate::errors::{AppError, Result};
 use serde::{Deserialize, Serialize};
 use std::fmt::Formatter;

@@ -1,3 +1,7 @@
+//! Interface TUI interactive (`ratatui` + `crossterm`) à architecture découplée :
+//! état pur synchrone (`state`, `input`, `events`), tâches réseau asynchrones (`worker`)
+//! et rendu modulaire par onglet/modale (`render`), incluant l'aperçu jaquette (`ratatui-image`).
+
 mod events;
 mod input;
 mod render;

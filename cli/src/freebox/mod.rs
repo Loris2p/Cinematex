@@ -1,3 +1,6 @@
+//! Client API Freebox OS v16 : détection dynamique de version, appairage,
+//! session `HMAC-SHA1`, parcours fichiers (`fs/ls`) et partitions disque (`storage/partition`).
+
 use crate::config::{FreeboxSettings, HttpSettings};
 use crate::errors::{AppError, Result};
 use base64::{Engine as _, engine::general_purpose::STANDARD};

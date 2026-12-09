@@ -1,3 +1,5 @@
+//! Fonctions utilitaires légères partagées (validation d'adresse email).
+
 pub fn is_valid_email(email: &str) -> bool {
     let Some((local, domain)) = email.split_once('@') else {
         return false;

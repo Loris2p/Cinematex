@@ -1,3 +1,5 @@
+//! Types d'erreurs métier (`AppError`) et alias `Result<T>` partagés dans le CLI.
+
 pub type Result<T> = std::result::Result<T, AppError>;
 
 #[derive(Debug, thiserror::Error)]

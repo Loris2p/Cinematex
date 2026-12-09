@@ -1,3 +1,5 @@
+//! Helpers de concurrence asynchrone bornée pour ménager la Freebox et l'API TMDB.
+
 use futures_util::stream::{self, StreamExt};
 pub async fn run_bounded<I, F, Fut>(items: I, max_concurrency: usize, f: F) -> Vec<Fut::Output>
 where
