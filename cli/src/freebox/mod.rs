@@ -118,6 +118,19 @@ impl FileInfo {
         Ok(res)
     }
 }
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct PartitionInfo {
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub total_bytes: u64,
+    #[serde(default)]
+    pub used_bytes: u64,
+    #[serde(default)]
+    pub free_bytes: u64,
+}
 impl FreeboxClient {
     pub async fn connect(settings: &FreeboxSettings, http_cfg: &HttpSettings) -> Result<Self> {
         let base_url = settings.base_url.trim_end_matches('/').to_string();
@@ -256,6 +269,25 @@ impl FreeboxClient {
             .into_iter()
             .filter(|e| !e.hidden && e.name != "." && e.name != "..")
             .collect();
+        Ok(res)
+    }
+    pub async fn list_partitions(&self) -> Result<Vec<PartitionInfo>> {
+        let token = self.require_session_token()?;
+        let res = self
+            .http
+            .get(format!("{}/storage/partition/", self.api_base))
+            .header(AUTH_HEADER, token)
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<ApiResponse>()
+            .await?
+            .into_optional_result::<Vec<PartitionInfo>>()?
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|p| p.state == "mounted" && p.total_bytes > 0)
+            .collect();
+
         Ok(res)
     }
 }

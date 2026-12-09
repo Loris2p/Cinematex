@@ -1,4 +1,6 @@
 use super::*;
+use crate::freebox::PartitionInfo;
+use crate::indexer::IndexReport;
 use crate::models::{Media, MediaRequest, MediaType, Profile, RequestStatus};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
 use ratatui::{Terminal, backend::TestBackend};
@@ -336,4 +338,90 @@ fn draw_catalog_and_profiles_tabs_render_cleanly() {
     assert!(profiles.contains("Profils (2)"));
     assert!(profiles.contains("Nouveau profil"));
     assert!(profiles.contains("Alice_"));
+}
+
+#[test]
+fn home_and_scan_tabs_commands_and_path_editing() {
+    let mut state = AppState::new();
+    state.scan_path = "/Disque dur".to_string();
+
+    // Home: `r` refreshes Freebox storage.
+    assert_eq!(
+        state.handle_key(press(KeyCode::Char('r'))),
+        Some(UiCommand::RefreshStorage)
+    );
+
+    // Switch to Scan tab (`5`).
+    assert_eq!(state.handle_key(press(KeyCode::Char('5'))), None);
+    assert_eq!(state.active_tab, Tab::Scan);
+
+    // Edit scan path (`e`): typing 'q' must not quit.
+    assert_eq!(state.handle_key(press(KeyCode::Char('e'))), None);
+    assert!(state.editing_scan_path);
+    for ch in ['/', 'q'] {
+        assert_eq!(state.handle_key(press(KeyCode::Char(ch))), None);
+    }
+    assert!(!state.should_quit);
+    assert_eq!(state.handle_key(press(KeyCode::Backspace)), None);
+    for ch in ['F', 'i', 'l', 'm', 's'] {
+        assert_eq!(state.handle_key(press(KeyCode::Char(ch))), None);
+    }
+    assert_eq!(state.handle_key(press(KeyCode::Enter)), None);
+    assert!(!state.editing_scan_path);
+    assert_eq!(state.scan_path, "/Disque dur/Films");
+
+    // Launch scan (`s`).
+    assert_eq!(
+        state.handle_key(press(KeyCode::Char('s'))),
+        Some(UiCommand::RunScan {
+            path: "/Disque dur/Films".into(),
+        })
+    );
+    assert!(state.loading);
+}
+
+#[test]
+fn draw_home_with_storage_and_scan_report() {
+    let mut state = AppState::new();
+    state.scan_path = "/Disque dur/Films".to_string();
+    state.apply_event(AppEvent::StorageLoaded(Ok(vec![PartitionInfo {
+        label: "Disque dur".into(),
+        state: "mounted".into(),
+        total_bytes: 2 * 1024 * 1024 * 1024 * 1024,
+        used_bytes: 512 * 1024 * 1024 * 1024,
+        free_bytes: 1536 * 1024 * 1024 * 1024,
+    }])));
+
+    let home = render_to_string(&state, 120, 24);
+    assert!(home.contains("Stockage Freebox"));
+    assert!(home.contains("Disque dur"));
+    assert!(home.contains("1.50 To libre"));
+
+    state.active_tab = Tab::Scan;
+    state.apply_event(AppEvent::ScanLog(
+        "[INFO] film indexé (tmdb) : Inception (/Films/Inception.mkv)".into(),
+    ));
+    state.apply_event(AppEvent::ScanFinished(Ok(IndexReport {
+        scanned: 10,
+        skipped_existing: 7,
+        indexed_movies: 2,
+        indexed_episodes: 1,
+        fallback_local: 0,
+        fulfilled_requests: 1,
+        unparsed: 0,
+    })));
+    let scan = render_to_string(&state, 120, 24);
+    assert!(scan.contains("/Disque dur/Films"));
+    assert!(scan.contains("Films ajoutés"));
+    assert!(scan.contains("Demandes satisfaites"));
+    assert!(scan.contains("Journal d'indexation (1)"));
+    assert!(scan.contains("Inception"));
+}
+
+#[test]
+fn format_bytes_formats_units() {
+    assert_eq!(format_bytes(512), "512 o");
+    assert_eq!(format_bytes(5 * 1024 * 1024), "5.0 Mo");
+    assert_eq!(format_bytes(10 * 1024 * 1024 * 1024), "10.0 Go");
+    assert_eq!(format_bytes(2 * 1024 * 1024 * 1024 * 1024), "2.00 To");
 }

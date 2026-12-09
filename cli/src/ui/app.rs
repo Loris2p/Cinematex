@@ -1,8 +1,9 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::{
+    freebox::PartitionInfo,
+    indexer::IndexReport,
     models::{Media, MediaRequest, Profile},
-    ui::app::AppEvent::{ActionFinished, RequestsLoaded},
 };
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +69,13 @@ pub struct AppState {
     pub profiles: Vec<Profile>,
     pub selected_profile: usize,
     pub new_profile: Option<NewProfileForm>,
+    pub partitions: Vec<PartitionInfo>,
+    pub freebox_error: Option<String>,
+    pub scan_path: String,
+    pub editing_scan_path: bool,
+    pub last_scan: Option<IndexReport>,
+    pub scan_logs: Vec<String>,
+    pub selected_scan_log: usize,
 }
 impl AppState {
     pub fn new() -> Self {
@@ -104,6 +112,22 @@ impl AppState {
                         self.loading = true;
                         return Some(UiCommand::AddProfile { name, is_kid });
                     }
+                }
+                _ => {}
+            }
+            return None;
+        }
+
+        if self.editing_scan_path {
+            match key.code {
+                KeyCode::Esc | KeyCode::Enter => {
+                    self.editing_scan_path = false;
+                }
+                KeyCode::Backspace => {
+                    self.scan_path.pop();
+                }
+                KeyCode::Char(c) => {
+                    self.scan_path.push(c);
                 }
                 _ => {}
             }
@@ -230,6 +254,35 @@ impl AppState {
                 }
                 _ => {}
             },
+            Tab::Home => {
+                if key.code == KeyCode::Char('r') {
+                    self.loading = true;
+                    return Some(UiCommand::RefreshStorage);
+                }
+            }
+            Tab::Scan => match key.code {
+                KeyCode::Down | KeyCode::Char('j') => {
+                    if self.selected_scan_log + 1 < self.scan_logs.len() {
+                        self.selected_scan_log += 1;
+                    }
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    self.selected_scan_log = self.selected_scan_log.saturating_sub(1);
+                }
+                KeyCode::Char('e') => {
+                    self.editing_scan_path = true;
+                }
+                KeyCode::Char('s') | KeyCode::Enter => {
+                    let path = self.scan_path.trim().to_string();
+                    if !path.is_empty() {
+                        self.scan_logs.clear();
+                        self.selected_scan_log = 0;
+                        self.loading = true;
+                        return Some(UiCommand::RunScan { path });
+                    }
+                }
+                _ => {}
+            },
             _ => {}
         }
 
@@ -247,7 +300,7 @@ impl AppState {
     pub fn apply_event(&mut self, event: AppEvent) {
         self.loading = false;
         match event {
-            RequestsLoaded(Ok(list)) => {
+            AppEvent::RequestsLoaded(Ok(list)) => {
                 self.requests = list;
                 self.selected_request = self
                     .selected_request
@@ -271,12 +324,33 @@ impl AppState {
                     .min(self.profiles.len().saturating_sub(1));
                 self.status_message = Some(format!("{} profile(s) chargé(s)", self.profiles.len()))
             }
-            RequestsLoaded(Err(e))
-            | ActionFinished(Err(e))
+            AppEvent::StorageLoaded(Ok(partition_infos)) => {
+                self.partitions = partition_infos;
+                self.freebox_error = None;
+                self.status_message =
+                    Some(format!("{} partition(s) chargée(s)", self.partitions.len()))
+            }
+
+            AppEvent::ScanLog(line) => {
+                self.loading = true;
+                self.scan_logs.push(line);
+                self.selected_scan_log = self.scan_logs.len().saturating_sub(1);
+            }
+            AppEvent::ScanFinished(Ok(index_report)) => {
+                self.status_message = Some(format!(
+                    "Scan terminé : {} film(s), {} épisode(s) ajouté(s)",
+                    index_report.indexed_movies, index_report.indexed_episodes
+                ));
+                self.last_scan = Some(index_report);
+            }
+            AppEvent::RequestsLoaded(Err(e))
+            | AppEvent::ActionFinished(Err(e))
             | AppEvent::MediaLoaded(Err(e))
-            | AppEvent::ProfilesLoaded(Err(e)) => {
+            | AppEvent::ProfilesLoaded(Err(e))
+            | AppEvent::ScanFinished(Err(e)) => {
                 self.status_message = Some(format!("Erreur : {e}"));
             }
+            AppEvent::StorageLoaded(Err(e)) => self.freebox_error = Some(e),
         }
     }
 }
@@ -300,6 +374,10 @@ pub enum UiCommand {
         is_kid: bool,
     },
     RemoveProfile(String),
+    RefreshStorage,
+    RunScan {
+        path: String,
+    },
 }
 
 #[derive(Debug)]
@@ -308,6 +386,9 @@ pub enum AppEvent {
     ActionFinished(Result<String, String>),
     MediaLoaded(Result<Vec<Media>, String>),
     ProfilesLoaded(Result<Vec<Profile>, String>),
+    StorageLoaded(Result<Vec<PartitionInfo>, String>),
+    ScanLog(String),
+    ScanFinished(Result<IndexReport, String>),
 }
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct NewProfileForm {

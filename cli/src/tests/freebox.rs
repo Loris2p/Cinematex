@@ -504,3 +504,52 @@ async fn list_dir_handles_empty_result_and_api_errors() {
     assert!(matches!(err, AppError::FreeboxApi(msg) if msg.contains("insufficient_rights")));
     handle.join().unwrap();
 }
+
+#[tokio::test]
+async fn list_partitions_filters_mounted_non_empty_and_sends_auth_header() {
+    let (base, handle) = spawn_mock_server(vec![MockResponse::ok_json(json!({
+        "success": true,
+        "result": [
+            {
+                "label": "Disque dur",
+                "state": "mounted",
+                "total_bytes": 1_000_000_000_000_u64,
+                "used_bytes": 250_000_000_000_u64,
+                "free_bytes": 750_000_000_000_u64
+            },
+            {
+                "label": "USB démonté",
+                "state": "umounted",
+                "total_bytes": 500_000_000_000_u64,
+                "used_bytes": 0,
+                "free_bytes": 500_000_000_000_u64
+            },
+            {
+                "label": "Vide",
+                "state": "mounted",
+                "total_bytes": 0,
+                "used_bytes": 0,
+                "free_bytes": 0
+            }
+        ]
+    }))]);
+
+    let client = FreeboxClient {
+        http: reqwest::Client::new(),
+        api_base: format!("{base}/api/v16"),
+        session_token: Some("sess_xyz".to_string()),
+    };
+
+    let parts = client.list_partitions().await.unwrap();
+    assert_eq!(parts.len(), 1);
+    assert_eq!(parts[0].label, "Disque dur");
+    assert_eq!(parts[0].free_bytes, 750_000_000_000_u64);
+
+    let reqs = handle.join().unwrap();
+    assert!(reqs[0].starts_with("GET /api/v16/storage/partition/ HTTP/"));
+    assert!(
+        reqs[0]
+            .to_ascii_lowercase()
+            .contains("x-fbx-app-auth: sess_xyz")
+    );
+}

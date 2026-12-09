@@ -409,6 +409,27 @@ pub async fn index_directory(
     settings: &IndexerSettings,
     allowed_profiles: &[String],
 ) -> Result<IndexReport> {
+    index_directory_with_log(
+        freebox,
+        tmdb,
+        firebase,
+        root_path,
+        settings,
+        allowed_profiles,
+        |line| eprintln!("{line}"),
+    )
+    .await
+}
+
+pub async fn index_directory_with_log<F: FnMut(String)>(
+    freebox: &FreeboxClient,
+    tmdb: &TmdbClient,
+    firebase: &mut FirebaseClient,
+    root_path: &str,
+    settings: &IndexerSettings,
+    allowed_profiles: &[String],
+    mut on_log: F,
+) -> Result<IndexReport> {
     let mut report = IndexReport::default();
     let videos = scan_video_files(freebox, root_path, settings).await?;
     report.scanned = videos.len();
@@ -447,10 +468,10 @@ pub async fn index_directory(
                         report.fallback_local += 1;
                     }
                     let source = if is_fallback { "local" } else { "tmdb" };
-                    eprintln!(
-                        "[INFO] épisode indexé ({source}) : {series_title} s{season:02}E{episode:2}({})",
+                    on_log(format!(
+                        "[INFO] épisode indexé ({source}) : {series_title} S{season:02}E{episode:02} ({})",
                         video.path
-                    );
+                    ));
                     let tmdb_id = old_videos.series_tmdb_by_id.get(&series_id).copied();
                     report.fulfilled_requests += fulfill_matching_requests(
                         firebase,
@@ -471,10 +492,10 @@ pub async fn index_directory(
                     old_videos.known_path.insert(video.path.clone());
 
                     let source = if is_fallback { "local" } else { "tmdb" };
-                    eprintln!(
+                    on_log(format!(
                         "[INFO] film indexé ({source}) : {} ({})",
                         saved.title, video.path
-                    );
+                    ));
                     report.fulfilled_requests += fulfill_matching_requests(
                         firebase,
                         &mut requests,
@@ -487,7 +508,10 @@ pub async fn index_directory(
             }
         } else {
             report.unparsed += 1;
-            eprintln!("[WARN] nom de fichier non reconnu : {}", video.name);
+            on_log(format!(
+                "[WARN] nom de fichier non reconnu : {}",
+                video.name
+            ));
             continue;
         };
     }

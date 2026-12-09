@@ -22,7 +22,7 @@ pub enum Commands {
     },
     /// Scanner un dossier de la Freebox et indexer les vidéos dans Firestore
     Scan {
-        /// Chemin du dossier sur la Freebox (ex: /Disque dur/Films)
+        /// Chemin du dossier sur la Freebox (ex: /Freebox/Films)
         path: Option<String>,
         /// Profil pour le scan
         #[arg(long = "profile")]

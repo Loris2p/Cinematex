@@ -5,9 +5,13 @@ use crate::{
         accept_request, add_profile, grant_access, list_media, list_profile, list_requests,
         reject_request, remove_profile, revoke_access,
     },
-    errors::Result,
+    config::{self, FileSecretStore, SecretStore, Settings},
+    errors::{AppError, Result},
+    freebox::FreeboxClient,
+    indexer,
     models::{MediaType, RequestStatus},
     open_firebase,
+    tmdb::TmdbClient,
     ui::app::{AppEvent, AppState, Tab, UiCommand},
 };
 use crossterm::event::{Event, EventStream};
@@ -16,7 +20,7 @@ use ratatui::{
     DefaultTerminal, Frame,
     layout::{Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
-    widgets::{Block, List, ListItem, ListState, Paragraph, Tabs, Wrap},
+    widgets::{Block, LineGauge, List, ListItem, ListState, Paragraph, Tabs, Wrap},
 };
 use tokio::sync::mpsc;
 
@@ -29,12 +33,18 @@ pub async fn run() -> Result<()> {
 
 async fn run_loop(terminal: &mut DefaultTerminal) -> Result<()> {
     let mut state = AppState::new();
+    state.scan_path = Settings::load()
+        .ok()
+        .and_then(|s| s.freebox.media_root)
+        .unwrap_or_else(|| "/Freebox".to_string());
+
     let mut events = EventStream::new();
     let (tx, mut rx) = mpsc::unbounded_channel::<AppEvent>();
 
     state.loading = true;
     spawn_command(UiCommand::RefreshRequests, tx.clone());
     spawn_command(UiCommand::RefreshCatalog, tx.clone());
+    spawn_command(UiCommand::RefreshStorage, tx.clone());
 
     loop {
         terminal.draw(|frame| draw(frame, &state))?;
@@ -67,8 +77,65 @@ async fn run_loop(terminal: &mut DefaultTerminal) -> Result<()> {
     Ok(())
 }
 
+async fn open_freebox() -> Result<(Settings, FreeboxClient)> {
+    let settings = Settings::load()?;
+    let secrets = FileSecretStore::default_store()?.load()?;
+    let Some(app_token) = secrets.app_token.as_deref() else {
+        return Err(AppError::Config(
+            "Freebox non appairée, lancez `cinematex auth`".into(),
+        ));
+    };
+    let mut client = FreeboxClient::connect(&settings.freebox, &settings.http).await?;
+    client.open_session(app_token).await?;
+    Ok((settings, client))
+}
+
 fn spawn_command(cmd: UiCommand, tx: mpsc::UnboundedSender<AppEvent>) {
     tokio::spawn(async move {
+        match cmd {
+            UiCommand::RefreshStorage => {
+                let res = async {
+                    let (_, client) = open_freebox().await?;
+                    client.list_partitions().await
+                }
+                .await
+                .map_err(|e| e.to_string());
+                let _ = tx.send(AppEvent::StorageLoaded(res));
+                return;
+            }
+            UiCommand::RunScan { path } => {
+                let res = async {
+                    let (settings, client) = open_freebox().await?;
+                    let mut fb = open_firebase()?;
+                    let tmdb_token = config::tmdb_token()?;
+                    let tmdb = TmdbClient::new(tmdb_token, &settings.tmdb, &settings.http)?;
+                    let log_tx = tx.clone();
+                    let report = indexer::index_directory_with_log(
+                        &client,
+                        &tmdb,
+                        &mut fb,
+                        &path,
+                        &settings.indexer,
+                        &[],
+                        move |line| {
+                            let _ = log_tx.send(AppEvent::ScanLog(line));
+                        },
+                    )
+                    .await?;
+                    let media_res = list_media(&mut fb).await.map_err(|e| e.to_string());
+                    let _ = tx.send(AppEvent::MediaLoaded(media_res));
+                    let req_res = list_requests(&mut fb).await.map_err(|e| e.to_string());
+                    let _ = tx.send(AppEvent::RequestsLoaded(req_res));
+                    Ok::<_, AppError>(report)
+                }
+                .await
+                .map_err(|e| e.to_string());
+                let _ = tx.send(AppEvent::ScanFinished(res));
+                return;
+            }
+            _ => {}
+        }
+
         let mut fb = match open_firebase() {
             Ok(fb) => fb,
             Err(err) => {
@@ -172,6 +239,7 @@ fn spawn_command(cmd: UiCommand, tx: mpsc::UnboundedSender<AppEvent>) {
                     let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
                 }
             },
+            UiCommand::RefreshStorage | UiCommand::RunScan { .. } => unreachable!(),
         }
     });
 }
@@ -211,12 +279,7 @@ pub fn draw(frame: &mut Frame, state: &AppState) {
         Tab::Requests => draw_requests(frame, body, state),
         Tab::Catalog => draw_catalog(frame, body, state),
         Tab::Profiles => draw_profiles(frame, body, state),
-        Tab::Scan => draw_placeholder(
-            frame,
-            body,
-            state.active_tab.title(),
-            "Onglet Scan — à brancher (étape 5.4).",
-        ),
+        Tab::Scan => draw_scan(frame, body, state),
         Tab::Torrents => draw_placeholder(
             frame,
             body,
@@ -227,8 +290,11 @@ pub fn draw(frame: &mut Frame, state: &AppState) {
 
     let default_hint = if state.new_profile.is_some() {
         "Saisie profil : Tab = enfant | Entrée = créer | Esc = annuler"
+    } else if state.editing_scan_path {
+        "Édition chemin Freebox : Entrée/Esc = valider la saisie"
     } else {
         match state.active_tab {
+            Tab::Home => "Tab/←/→ ou 1-6 : onglets | r : rafraîchir Freebox | q/Esc : quitter",
             Tab::Requests => {
                 "↑/↓ ou j/k : naviguer | a : approuver | x : rejeter | r : rafraîchir | q : quitter"
             }
@@ -238,7 +304,10 @@ pub fn draw(frame: &mut Frame, state: &AppState) {
             Tab::Profiles => {
                 "↑/↓ ou j/k : naviguer | n : nouveau profil | x : supprimer | r : rafraîchir"
             }
-            _ => "Tab/←/→ ou 1-6 : onglets | q/Esc : quitter",
+            Tab::Scan => {
+                "↑/↓ : parcourir journal | e : éditer le chemin | s / Entrée : lancer le scan"
+            }
+            Tab::Torrents => "Tab/←/→ ou 1-6 : onglets | q/Esc : quitter",
         }
     };
     let footer_text = state.status_message.as_deref().unwrap_or(default_hint);
@@ -251,7 +320,31 @@ fn draw_placeholder(frame: &mut Frame, area: Rect, title: &str, text: &str) {
     frame.render_widget(widget, area);
 }
 
+pub fn format_bytes(bytes: u64) -> String {
+    const KIB: f64 = 1024.0;
+    const MIB: f64 = KIB * 1024.0;
+    const GIB: f64 = MIB * 1024.0;
+    const TIB: f64 = GIB * 1024.0;
+
+    let b = bytes as f64;
+    if b >= TIB {
+        format!("{:.2} To", b / TIB)
+    } else if b >= GIB {
+        format!("{:.1} Go", b / GIB)
+    } else if b >= MIB {
+        format!("{:.1} Mo", b / MIB)
+    } else {
+        format!("{bytes} o")
+    }
+}
+
 fn draw_home(frame: &mut Frame, area: Rect, state: &AppState) {
+    let [top_area, storage_area] =
+        Layout::vertical([Constraint::Length(10), Constraint::Min(0)]).areas(area);
+    let [summary_area, help_area] =
+        Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)])
+            .areas(top_area);
+
     let pending = state
         .requests
         .iter()
@@ -267,26 +360,179 @@ fn draw_home(frame: &mut Frame, area: Rect, state: &AppState) {
         .iter()
         .filter(|m| m.media_type == MediaType::Series)
         .count();
-    let text = format!(
-        "Bienvenue dans Cinematex Admin TUI.\n\n\
-         Résumé :\n\
-           Demandes  : {} ({} en attente)\n\
-           Catalogue : {} ({} film(s), {} série(s))\n\
-           Profils   : {}\n\n\
-         Raccourcis clavier :\n\
-           Tab / →        Onglet suivant\n\
-           Shift+Tab / ←  Onglet précédent\n\
-           1 .. 6         Aller directement à un onglet\n\
-           q / Esc / ^C   Quitter",
+
+    let summary_text = format!(
+        "Demandes  : {} ({} en attente)\n\
+         Catalogue : {} ({} film(s), {} série(s))\n\
+         Profils   : {}\n\
+         Freebox   : {}",
         state.requests.len(),
         pending,
         state.media.len(),
         movies,
         series,
         state.profiles.len(),
+        if let Some(err) = &state.freebox_error {
+            format!("Indisponible ({err})")
+        } else if state.partitions.is_empty() {
+            "En attente / aucune partition".to_string()
+        } else {
+            format!("Connectée ({} partition(s))", state.partitions.len())
+        }
     );
-    let widget = Paragraph::new(text).block(Block::bordered().title(" Accueil "));
-    frame.render_widget(widget, area);
+    let summary = Paragraph::new(summary_text)
+        .wrap(Wrap { trim: false })
+        .block(Block::bordered().title(" Résumé "));
+    frame.render_widget(summary, summary_area);
+
+    let help_text = concat!(
+        "Tab / →        Onglet suivant\n",
+        "Shift+Tab / ←  Onglet précédent\n",
+        "1 .. 6         Aller directement à un onglet\n",
+        "r              Rafraîchir l'onglet / Freebox\n",
+        "q / Esc / ^C   Quitter",
+    );
+    let help = Paragraph::new(help_text).block(Block::bordered().title(" Raccourcis "));
+    frame.render_widget(help, help_area);
+
+    let storage_block = Block::bordered().title(" Stockage Freebox ");
+    let inner = storage_block.inner(storage_area);
+    frame.render_widget(storage_block, storage_area);
+
+    if let Some(err) = &state.freebox_error {
+        let msg = Paragraph::new(format!(
+            "Impossible de lire le stockage Freebox : {err}\nAppuyez sur `r` pour réessayer."
+        ))
+        .wrap(Wrap { trim: false });
+        frame.render_widget(msg, inner);
+    } else if state.partitions.is_empty() {
+        let msg =
+            Paragraph::new("Aucune partition montée détectée. Appuyez sur `r` pour rafraîchir.");
+        frame.render_widget(msg, inner);
+    } else {
+        let constraints: Vec<Constraint> = state
+            .partitions
+            .iter()
+            .map(|_| Constraint::Length(3))
+            .collect();
+        let rows = Layout::vertical(constraints).split(inner);
+        for (part, row) in state.partitions.iter().zip(rows.iter()) {
+            let ratio = if part.total_bytes > 0 {
+                (part.used_bytes as f64 / part.total_bytes as f64).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let label = format!(
+                "{} — {} libre / {} ({:.0}% utilisé)",
+                if part.label.is_empty() {
+                    "Disque"
+                } else {
+                    &part.label
+                },
+                format_bytes(part.free_bytes),
+                format_bytes(part.total_bytes),
+                ratio * 100.0
+            );
+            let gauge_color = if ratio >= 0.9 {
+                Color::Red
+            } else if ratio >= 0.75 {
+                Color::Yellow
+            } else {
+                Color::Green
+            };
+            let gauge = LineGauge::default()
+                .block(Block::bordered().title(format!(" {label} ")))
+                .filled_style(Style::default().fg(gauge_color))
+                .ratio(ratio);
+            frame.render_widget(gauge, *row);
+        }
+    }
+}
+
+fn draw_scan(frame: &mut Frame, area: Rect, state: &AppState) {
+    let [path_area, content_area] =
+        Layout::vertical([Constraint::Length(6), Constraint::Min(0)]).areas(area);
+    let [report_area, logs_area] =
+        Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)])
+            .areas(content_area);
+
+    let cursor = if state.editing_scan_path { "_" } else { "" };
+    let path_border = if state.editing_scan_path {
+        Style::default().fg(Color::Yellow)
+    } else {
+        Style::default()
+    };
+    let path_text = format!(
+        "Dossier Freebox : {}{cursor}\n\n\
+         Actions : [e] Éditer le chemin   [s / Entrée] Lancer le scan",
+        state.scan_path
+    );
+    let path_widget = Paragraph::new(path_text).block(
+        Block::bordered()
+            .title(" Paramètres du scan ")
+            .border_style(path_border),
+    );
+    frame.render_widget(path_widget, path_area);
+
+    let report_text = match &state.last_scan {
+        Some(r) => format!(
+            "Vidéos détectées        : {}\n\
+             Déjà indexées (ignorées): {}\n\
+             Films ajoutés           : {}\n\
+             Épisodes ajoutés        : {}\n\
+             Fiches locales (sans ID): {}\n\
+             Demandes satisfaites    : {}\n\
+             Fichiers non reconnus   : {}",
+            r.scanned,
+            r.skipped_existing,
+            r.indexed_movies,
+            r.indexed_episodes,
+            r.fallback_local,
+            r.fulfilled_requests,
+            r.unparsed,
+        ),
+        None => {
+            if state.loading {
+                "Scan en cours…".to_string()
+            } else {
+                "Aucun scan lancé durant cette session. Appuyez sur `s` ou `Entrée` pour scanner."
+                    .to_string()
+            }
+        }
+    };
+    let report_widget = Paragraph::new(report_text)
+        .wrap(Wrap { trim: false })
+        .block(Block::bordered().title(" Dernier rapport de scan "));
+    frame.render_widget(report_widget, report_area);
+
+    if state.scan_logs.is_empty() {
+        let empty = Paragraph::new(if state.loading {
+            "Scan en cours, en attente des premiers résultats…"
+        } else {
+            "Aucune entrée dans le journal."
+        })
+        .block(Block::bordered().title(" Journal d'indexation "));
+        frame.render_widget(empty, logs_area);
+    } else {
+        let items: Vec<ListItem> = state
+            .scan_logs
+            .iter()
+            .map(|line| ListItem::new(line.as_str()))
+            .collect();
+        let list = List::new(items)
+            .block(Block::bordered().title(format!(
+                " Journal d'indexation ({}) ",
+                state.scan_logs.len()
+            )))
+            .highlight_style(
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            )
+            .highlight_symbol("▸ ");
+        let mut list_state = ListState::default().with_selected(Some(state.selected_scan_log));
+        frame.render_stateful_widget(list, logs_area, &mut list_state);
+    }
 }
 
 fn draw_requests(frame: &mut Frame, area: Rect, state: &AppState) {
