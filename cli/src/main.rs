@@ -1,17 +1,13 @@
 #![forbid(unsafe_code)]
 mod admin;
-#[expect(dead_code)]
 mod cli;
 mod concurrency;
 mod config;
 mod errors;
 mod firebase;
 mod freebox;
-#[cfg_attr(not(test), expect(dead_code))]
 mod indexer;
-#[expect(dead_code)]
 mod models;
-#[expect(dead_code)]
 mod tmdb;
 mod ui;
 mod utils;

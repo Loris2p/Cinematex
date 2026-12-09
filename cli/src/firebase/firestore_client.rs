@@ -49,6 +49,13 @@ impl FirebaseClient {
 
         Ok(items)
     }
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "API CRUD Firestore conservée pour lectures unitaires futures"
+        )
+    )]
     pub async fn get_document<T: FirestoreModel>(&mut self, doc_path: &str) -> Result<Option<T>> {
         let token = self.valid_id_token().await?.to_owned();
         let resp = self

@@ -40,6 +40,10 @@ pub struct IndexerSettings {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "Phase 6 : i18n et rafraîchissement TUI")
+)]
 pub struct UiSettings {
     pub language: String,
     pub refresh_interval_ms: u64,
@@ -52,6 +56,10 @@ pub struct Settings {
     pub firebase: FirebaseSettings,
     pub tmdb: TmdbSettings,
     pub indexer: IndexerSettings,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Phase 6 : i18n et rafraîchissement TUI")
+    )]
     pub ui: UiSettings,
 }
 

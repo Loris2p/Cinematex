@@ -46,6 +46,10 @@ pub struct TmdbMovie {
     pub overview: String,
     pub poster_path: Option<String>,
     pub backdrop_path: Option<String>,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Utilisé dès l'étape 5.5 (fiche détails enrichie)")
+    )]
     pub release_date: Option<String>,
 }
 #[derive(Debug, Clone, Deserialize)]
@@ -56,13 +60,20 @@ pub struct TmdbTvShow {
     pub overview: String,
     pub poster_path: Option<String>,
     pub backdrop_path: Option<String>,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Utilisé dès l'étape 5.5 (fiche détails enrichie)")
+    )]
     pub first_air_date: Option<String>,
 }
 #[derive(Debug, Clone, Deserialize)]
 pub struct TmdbEpisode {
-    pub season_number: u64,
     pub episode_number: u64,
     #[serde(default)]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Utilisé dès l'étape 5.5 (fiche détails enrichie)")
+    )]
     pub overview: String,
     #[serde(default)]
     pub name: String,
@@ -70,8 +81,16 @@ pub struct TmdbEpisode {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct TmdbSeason {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Utilisé dès l'étape 5.5 (fiche détails enrichie)")
+    )]
     pub season_number: u64,
     #[serde(default)]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Utilisé dès l'étape 5.5 (fiche détails enrichie)")
+    )]
     pub name: String,
     #[serde(default)]
     pub episodes: Vec<TmdbEpisode>,

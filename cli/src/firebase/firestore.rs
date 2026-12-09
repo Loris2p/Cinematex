@@ -168,10 +168,7 @@ impl FirestoreModel for Profile {
             "avatar_url".to_string(),
             FirestoreValue::StringValue(self.avatar_url.clone()),
         );
-        fields.insert(
-            "is_kid".to_string(),
-            FirestoreValue::BooleanValue(self.is_kid),
-        );
+        fields.insert("is_kid".to_string(), FirestoreValue::boolean(self.is_kid));
         fields
     }
 }

@@ -1,4 +1,3 @@
-#[expect(dead_code)]
 pub mod firestore;
 mod firestore_client;
 mod firestore_transforms;

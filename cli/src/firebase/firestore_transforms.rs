@@ -35,7 +35,4 @@ pub struct CommitRequest {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CommitResponse {
-    #[serde(default)]
-    pub commit_time: Option<String>,
-}
+pub struct CommitResponse {}

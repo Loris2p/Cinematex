@@ -55,6 +55,10 @@ pub enum Commands {
     Ui,
 }
 #[derive(Debug, Subcommand)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "Phase 6 : gestion des torrents")
+)]
 pub enum TorrentAction {
     /// Ajouter un lien magnet ou un fichier .torrent
     Add {
