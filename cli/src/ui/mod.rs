@@ -2,8 +2,8 @@ pub mod app;
 
 use crate::{
     admin::{
-        accept_request, add_profile, grant_access, list_media, list_profile, list_requests,
-        reject_request, remove_profile, revoke_access,
+        accept_request, add_profile, grant_access, list_episodes, list_media, list_profile,
+        list_requests, reject_request, remove_media, remove_profile, remove_seasons, revoke_access,
     },
     config::{self, FileSecretStore, SecretStore, Settings},
     errors::{AppError, Result},
@@ -20,7 +20,7 @@ use ratatui::{
     DefaultTerminal, Frame,
     layout::{Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
-    widgets::{Block, LineGauge, List, ListItem, ListState, Paragraph, Tabs, Wrap},
+    widgets::{Block, Clear, LineGauge, List, ListItem, ListState, Paragraph, Tabs, Wrap},
 };
 use tokio::sync::mpsc;
 
@@ -126,11 +126,29 @@ fn spawn_command(cmd: UiCommand, tx: mpsc::UnboundedSender<AppEvent>) {
                     let _ = tx.send(AppEvent::MediaLoaded(media_res));
                     let req_res = list_requests(&mut fb).await.map_err(|e| e.to_string());
                     let _ = tx.send(AppEvent::RequestsLoaded(req_res));
+                    if let Ok(missing) =
+                        indexer::find_missing_media(&client, &mut fb, &path, &settings.indexer)
+                            .await
+                        && !missing.is_empty()
+                    {
+                        let _ = tx.send(AppEvent::MissingFound(Ok(missing)));
+                    }
                     Ok::<_, AppError>(report)
                 }
                 .await
                 .map_err(|e| e.to_string());
                 let _ = tx.send(AppEvent::ScanFinished(res));
+                return;
+            }
+            UiCommand::CheckMissing { path } => {
+                let res = async {
+                    let (settings, client) = open_freebox().await?;
+                    let mut fb = open_firebase()?;
+                    indexer::find_missing_media(&client, &mut fb, &path, &settings.indexer).await
+                }
+                .await
+                .map_err(|e| e.to_string());
+                let _ = tx.send(AppEvent::MissingFound(res));
                 return;
             }
             _ => {}
@@ -239,7 +257,69 @@ fn spawn_command(cmd: UiCommand, tx: mpsc::UnboundedSender<AppEvent>) {
                     let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
                 }
             },
-            UiCommand::RefreshStorage | UiCommand::RunScan { .. } => unreachable!(),
+            UiCommand::CleanMissing(items) => {
+                match indexer::clean_missing_items(&mut fb, &items).await {
+                    Ok(deleted) => {
+                        let res = list_media(&mut fb).await.map_err(|e| e.to_string());
+                        let _ = tx.send(AppEvent::MediaLoaded(res));
+                        let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
+                            "{deleted} élément(s) disparu(s) nettoyé(s)."
+                        ))));
+                    }
+                    Err(err) => {
+                        let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
+                    }
+                }
+            }
+            UiCommand::LoadEpisodesForDelete { media_id, .. } => {
+                let res = list_episodes(&mut fb, &media_id)
+                    .await
+                    .map_err(|e| e.to_string());
+                let _ = tx.send(AppEvent::EpisodesForDeleteLoaded {
+                    media_id,
+                    result: res,
+                });
+            }
+            UiCommand::RemoveMedia(id) => match remove_media(&mut fb, &id).await {
+                Ok(deleted_eps) => {
+                    let res = list_media(&mut fb).await.map_err(|e| e.to_string());
+                    let _ = tx.send(AppEvent::MediaLoaded(res));
+                    let msg = if deleted_eps > 0 {
+                        format!("Média `{id}` et ses {deleted_eps} épisode(s) supprimés.")
+                    } else {
+                        format!("Média `{id}` supprimé.")
+                    };
+                    let _ = tx.send(AppEvent::ActionFinished(Ok(msg)));
+                }
+                Err(err) => {
+                    let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
+                }
+            },
+            UiCommand::RemoveSeasons { series_id, seasons } => {
+                match remove_seasons(&mut fb, &series_id, &seasons).await {
+                    Ok((deleted_eps, series_deleted)) => {
+                        let res = list_media(&mut fb).await.map_err(|e| e.to_string());
+                        let _ = tx.send(AppEvent::MediaLoaded(res));
+                        let msg = if series_deleted {
+                            format!(
+                                "{deleted_eps} épisode(s) supprimé(s) — série `{series_id}` supprimée (vide)."
+                            )
+                        } else {
+                            format!(
+                                "{deleted_eps} épisode(s) supprimé(s) (saison(s) {:?}).",
+                                seasons
+                            )
+                        };
+                        let _ = tx.send(AppEvent::ActionFinished(Ok(msg)));
+                    }
+                    Err(err) => {
+                        let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
+                    }
+                }
+            }
+            UiCommand::RefreshStorage
+            | UiCommand::RunScan { .. }
+            | UiCommand::CheckMissing { .. } => unreachable!(),
         }
     });
 }
@@ -288,7 +368,11 @@ pub fn draw(frame: &mut Frame, state: &AppState) {
         ),
     }
 
-    let default_hint = if state.new_profile.is_some() {
+    let default_hint = if state.missing_modal.is_some() {
+        "Disparus : ↑/↓ naviguer | Espace cocher | a tout sélectionner | Entrée nettoyer | Esc fermer"
+    } else if state.delete_modal.is_some() {
+        "Suppression : Espace cocher saison | a tout sélectionner | Entrée confirmer | Esc annuler"
+    } else if state.new_profile.is_some() {
         "Saisie profil : Tab = enfant | Entrée = créer | Esc = annuler"
     } else if state.editing_scan_path {
         "Édition chemin Freebox : Entrée/Esc = valider la saisie"
@@ -299,20 +383,164 @@ pub fn draw(frame: &mut Frame, state: &AppState) {
                 "↑/↓ ou j/k : naviguer | a : approuver | x : rejeter | r : rafraîchir | q : quitter"
             }
             Tab::Catalog => {
-                "↑/↓ : naviguer | p : changer panneau | Espace/Entrée : basculer accès | r : rafraîchir"
+                "↑/↓ : naviguer | p : panneau | Espace : accès | x : supprimer | r : rafraîchir"
             }
             Tab::Profiles => {
                 "↑/↓ ou j/k : naviguer | n : nouveau profil | x : supprimer | r : rafraîchir"
             }
-            Tab::Scan => {
-                "↑/↓ : parcourir journal | e : éditer le chemin | s / Entrée : lancer le scan"
-            }
+            Tab::Scan => "↑/↓ : journal | e : chemin | s/Entrée : scanner | c : vérifier disparus",
             Tab::Torrents => "Tab/←/→ ou 1-6 : onglets | q/Esc : quitter",
         }
     };
     let footer_text = state.status_message.as_deref().unwrap_or(default_hint);
     let footer_widget = Paragraph::new(footer_text).block(Block::bordered());
     frame.render_widget(footer_widget, footer);
+
+    if let Some(modal) = &state.missing_modal {
+        draw_missing_modal(frame, body, modal);
+    } else if let Some(modal) = &state.delete_modal {
+        draw_delete_modal(frame, body, modal);
+    }
+}
+
+fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
+    let [_, vertical, _] = Layout::vertical([
+        Constraint::Percentage((100 - percent_y) / 2),
+        Constraint::Percentage(percent_y),
+        Constraint::Percentage((100 - percent_y) / 2),
+    ])
+    .areas(area);
+    let [_, horizontal, _] = Layout::horizontal([
+        Constraint::Percentage((100 - percent_x) / 2),
+        Constraint::Percentage(percent_x),
+        Constraint::Percentage((100 - percent_x) / 2),
+    ])
+    .areas(vertical);
+    horizontal
+}
+
+fn draw_missing_modal(frame: &mut Frame, area: Rect, modal: &app::MissingCleanModal) {
+    let popup = centered_rect(82, 78, area);
+    frame.render_widget(Clear, popup);
+
+    let selected_count = modal.selected.iter().filter(|&&s| s).count();
+    let title = format!(
+        " Programmes disparus ({selected_count}/{} sélectionné(s)) ",
+        modal.items.len()
+    );
+
+    let items: Vec<ListItem> = modal
+        .items
+        .iter()
+        .zip(modal.selected.iter())
+        .map(|(item, &checked)| {
+            let mark = if checked { "[x]" } else { "[ ]" };
+            ListItem::new(format!("{mark} {}", item.display_label()))
+        })
+        .collect();
+
+    let [list_area, help_area] =
+        Layout::vertical([Constraint::Min(0), Constraint::Length(3)]).areas(popup);
+
+    let list = List::new(items)
+        .block(
+            Block::bordered()
+                .title(title)
+                .border_style(Style::default().fg(Color::Yellow)),
+        )
+        .highlight_style(
+            Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::BOLD),
+        )
+        .highlight_symbol("▸ ");
+    let mut list_state = ListState::default().with_selected(Some(modal.cursor));
+    frame.render_stateful_widget(list, list_area, &mut list_state);
+
+    let help = Paragraph::new(
+        "[Espace] Cocher/décocher  [a] Tout sélectionner  [Entrée] Nettoyer  [Esc] Annuler",
+    )
+    .block(Block::bordered());
+    frame.render_widget(help, help_area);
+}
+
+fn draw_delete_modal(frame: &mut Frame, area: Rect, modal: &app::DeleteMediaModal) {
+    let popup = centered_rect(65, 60, area);
+    frame.render_widget(Clear, popup);
+
+    let block = Block::bordered()
+        .title(format!(" Supprimer : {} ", modal.title))
+        .border_style(Style::default().fg(Color::Red));
+
+    if modal.loading_episodes {
+        let p = Paragraph::new("Chargement des saisons de la série…").block(block);
+        frame.render_widget(p, popup);
+        return;
+    }
+
+    if !modal.is_series {
+        let text = format!(
+            "Supprimer définitivement le film « {} » de Firestore ?\n\n\
+             (Le fichier sur la Freebox ne sera pas supprimé.)\n\n\
+             [Entrée / o] Confirmer la suppression   [Esc / n] Annuler",
+            modal.title
+        );
+        let p = Paragraph::new(text).wrap(Wrap { trim: false }).block(block);
+        frame.render_widget(p, popup);
+        return;
+    }
+
+    if modal.seasons.is_empty() {
+        let text = format!(
+            "Aucun épisode trouvé pour « {} ».\n\n\
+             [Entrée] Supprimer la série   [Esc] Annuler",
+            modal.title
+        );
+        let p = Paragraph::new(text).wrap(Wrap { trim: false }).block(block);
+        frame.render_widget(p, popup);
+        return;
+    }
+
+    let [list_area, help_area] =
+        Layout::vertical([Constraint::Min(0), Constraint::Length(3)]).areas(popup);
+
+    let items: Vec<ListItem> = modal
+        .seasons
+        .iter()
+        .zip(modal.selected_seasons.iter())
+        .map(|((season, count), &checked)| {
+            let mark = if checked { "[x]" } else { "[ ]" };
+            ListItem::new(format!("{mark} Saison {season:02} ({count} épisode(s))"))
+        })
+        .collect();
+
+    let all_checked = modal.selected_seasons.iter().all(|&s| s);
+    let mode_label = if all_checked {
+        "Suppression complète de la série"
+    } else {
+        "Suppression des saisons cochées"
+    };
+
+    let list = List::new(items)
+        .block(
+            Block::bordered()
+                .title(format!(" Supprimer : {} — {mode_label} ", modal.title))
+                .border_style(Style::default().fg(Color::Red)),
+        )
+        .highlight_style(
+            Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::BOLD),
+        )
+        .highlight_symbol("▸ ");
+    let mut list_state = ListState::default().with_selected(Some(modal.cursor));
+    frame.render_stateful_widget(list, list_area, &mut list_state);
+
+    let help = Paragraph::new(
+        "[Espace] Cocher saison  [a] Toute la série  [Entrée] Supprimer  [Esc] Annuler",
+    )
+    .block(Block::bordered());
+    frame.render_widget(help, help_area);
 }
 
 fn draw_placeholder(frame: &mut Frame, area: Rect, title: &str, text: &str) {
@@ -464,7 +692,7 @@ fn draw_scan(frame: &mut Frame, area: Rect, state: &AppState) {
     };
     let path_text = format!(
         "Dossier Freebox : {}{cursor}\n\n\
-         Actions : [e] Éditer le chemin   [s / Entrée] Lancer le scan",
+         Actions : [e] Éditer le chemin   [s / Entrée] Lancer le scan   [c] Vérifier les disparus",
         state.scan_path
     );
     let path_widget = Paragraph::new(path_text).block(

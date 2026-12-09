@@ -17,7 +17,7 @@ mod ui;
 mod utils;
 use crate::admin::{
     accept_request, add_profile, grant_access, list_profile, list_requests, reject_request,
-    remove_profile, revoke_access,
+    remove_media, remove_profile, remove_seasons, revoke_access,
 };
 use crate::cli::Commands;
 use crate::config::{FileSecretStore, SecretStore, Settings};
@@ -40,6 +40,53 @@ pub(crate) fn open_firebase() -> Result<FirebaseClient> {
             .with_refresh_token(refresh_token),
     )
 }
+fn confirm_prompt(question: &str) -> Result<bool> {
+    print!("{question} [o/N] : ");
+    io::stdout().flush()?;
+    let mut answer = String::new();
+    io::stdin().read_line(&mut answer)?;
+    Ok(matches!(
+        answer.trim().to_ascii_lowercase().as_str(),
+        "o" | "oui" | "y" | "yes"
+    ))
+}
+
+async fn handle_missing_cleanup(
+    client: &FreeboxClient,
+    fb: &mut FirebaseClient,
+    target: &str,
+    indexer_settings: &config::IndexerSettings,
+    auto_confirm: bool,
+) -> Result<()> {
+    let missing = indexer::find_missing_media(client, fb, target, indexer_settings).await?;
+    if missing.is_empty() {
+        println!("Aucun programme disparu détecté sous `{target}`.");
+        return Ok(());
+    }
+
+    println!(
+        "{} programme(s) disparu(s) détecté(s) sous `{target}` :",
+        missing.len()
+    );
+    for (idx, item) in missing.iter().enumerate() {
+        println!("  {}) {}", idx + 1, item.display_label());
+    }
+
+    let proceed = if auto_confirm {
+        true
+    } else {
+        confirm_prompt("Voulez-vous nettoyer ces éléments de Firestore ?")?
+    };
+
+    if proceed {
+        let deleted = indexer::clean_missing_items(fb, &missing).await?;
+        println!("{deleted} élément(s) nettoyé(s) de Firestore.");
+    } else {
+        println!("Nettoyage annulé.");
+    }
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = cli::Cli::parse();
@@ -82,7 +129,11 @@ async fn main() -> Result<()> {
         Some(Commands::Torrent { .. }) => {
             todo!()
         }
-        Some(Commands::Scan { path, profiles }) => {
+        Some(Commands::Scan {
+            path,
+            profiles,
+            clean,
+        }) => {
             let secrets = FileSecretStore::default_store()?.load()?;
             let settings = Settings::load()?;
 
@@ -115,8 +166,47 @@ async fn main() -> Result<()> {
                 report.fallback_local,
                 report.fulfilled_requests,
                 report.unparsed,
-            )
+            );
+            handle_missing_cleanup(&client, &mut fb, &target, &settings.indexer, clean).await?;
         }
+        Some(Commands::Media { action }) => match action {
+            cli::MediaAction::Rm { id, seasons } => {
+                let mut fb = open_firebase()?;
+                if seasons.is_empty() {
+                    let deleted_eps = remove_media(&mut fb, &id).await?;
+                    println!(
+                        "Média `{id}` supprimé ({deleted_eps} épisode(s) supprimé(s) récursivement)."
+                    );
+                } else {
+                    let (deleted_eps, series_deleted) =
+                        remove_seasons(&mut fb, &id, &seasons).await?;
+                    if series_deleted {
+                        println!(
+                            "{deleted_eps} épisode(s) supprimé(s) — la série `{id}` (désormais vide) a aussi été supprimée."
+                        );
+                    } else {
+                        println!(
+                            "{deleted_eps} épisode(s) supprimé(s) pour la/les saison(s) {:?} de `{id}`.",
+                            seasons
+                        );
+                    }
+                }
+            }
+            cli::MediaAction::Clean { path, yes } => {
+                let secrets = FileSecretStore::default_store()?.load()?;
+                let settings = Settings::load()?;
+                let Some(app_token) = secrets.app_token.as_deref() else {
+                    return Err(AppError::Config("token d'application invalide".to_string()));
+                };
+                let Some(target) = path.or(settings.freebox.media_root.clone()) else {
+                    return Err(AppError::Config("chemin cible invalide".to_string()));
+                };
+                let mut fb = open_firebase()?;
+                let mut client = FreeboxClient::connect(&settings.freebox, &settings.http).await?;
+                client.open_session(app_token).await?;
+                handle_missing_cleanup(&client, &mut fb, &target, &settings.indexer, yes).await?;
+            }
+        },
         Some(Commands::Profile { action }) => {
             let mut fb = open_firebase()?;
             match action {

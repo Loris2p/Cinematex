@@ -2,9 +2,10 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::{
     freebox::PartitionInfo,
-    indexer::IndexReport,
-    models::{Media, MediaRequest, Profile},
+    indexer::{IndexReport, MissingItem},
+    models::{Episode, Media, MediaRequest, MediaType, Profile},
 };
+use std::collections::BTreeMap;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -76,6 +77,8 @@ pub struct AppState {
     pub last_scan: Option<IndexReport>,
     pub scan_logs: Vec<String>,
     pub selected_scan_log: usize,
+    pub missing_modal: Option<MissingCleanModal>,
+    pub delete_modal: Option<DeleteMediaModal>,
 }
 impl AppState {
     pub fn new() -> Self {
@@ -128,6 +131,117 @@ impl AppState {
                 }
                 KeyCode::Char(c) => {
                     self.scan_path.push(c);
+                }
+                _ => {}
+            }
+            return None;
+        }
+
+        if let Some(modal) = self.missing_modal.as_mut() {
+            match key.code {
+                KeyCode::Esc | KeyCode::Char('q') => {
+                    self.missing_modal = None;
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    if modal.cursor + 1 < modal.items.len() {
+                        modal.cursor += 1;
+                    }
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    modal.cursor = modal.cursor.saturating_sub(1);
+                }
+                KeyCode::Char(' ') => {
+                    if let Some(flag) = modal.selected.get_mut(modal.cursor) {
+                        *flag = !*flag;
+                    }
+                }
+                KeyCode::Char('a') => {
+                    let all_selected = modal.selected.iter().all(|&s| s);
+                    modal.selected.fill(!all_selected);
+                }
+                KeyCode::Enter => {
+                    let chosen: Vec<MissingItem> = modal
+                        .items
+                        .iter()
+                        .zip(modal.selected.iter())
+                        .filter(|&(_, &checked)| checked)
+                        .map(|(item, _)| item.clone())
+                        .collect();
+                    if !chosen.is_empty() {
+                        self.missing_modal = None;
+                        self.loading = true;
+                        return Some(UiCommand::CleanMissing(chosen));
+                    }
+                }
+                _ => {}
+            }
+            return None;
+        }
+
+        if let Some(modal) = self.delete_modal.as_mut() {
+            if modal.loading_episodes {
+                if matches!(key.code, KeyCode::Esc | KeyCode::Char('q')) {
+                    self.delete_modal = None;
+                }
+                return None;
+            }
+            if !modal.is_series {
+                match key.code {
+                    KeyCode::Enter | KeyCode::Char('y') | KeyCode::Char('o') => {
+                        let media_id = modal.media_id.clone();
+                        self.delete_modal = None;
+                        self.loading = true;
+                        return Some(UiCommand::RemoveMedia(media_id));
+                    }
+                    KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('n') => {
+                        self.delete_modal = None;
+                    }
+                    _ => {}
+                }
+                return None;
+            }
+            match key.code {
+                KeyCode::Esc | KeyCode::Char('q') => {
+                    self.delete_modal = None;
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    if modal.cursor + 1 < modal.seasons.len() {
+                        modal.cursor += 1;
+                    }
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    modal.cursor = modal.cursor.saturating_sub(1);
+                }
+                KeyCode::Char(' ') => {
+                    if let Some(flag) = modal.selected_seasons.get_mut(modal.cursor) {
+                        *flag = !*flag;
+                    }
+                }
+                KeyCode::Char('a') => {
+                    let all_selected = modal.selected_seasons.iter().all(|&s| s);
+                    modal.selected_seasons.fill(!all_selected);
+                }
+                KeyCode::Enter => {
+                    let media_id = modal.media_id.clone();
+                    if modal.seasons.is_empty() || modal.selected_seasons.iter().all(|&s| s) {
+                        self.delete_modal = None;
+                        self.loading = true;
+                        return Some(UiCommand::RemoveMedia(media_id));
+                    }
+                    let chosen_seasons: Vec<u64> = modal
+                        .seasons
+                        .iter()
+                        .zip(modal.selected_seasons.iter())
+                        .filter_map(|((season, _), &checked)| checked.then_some(*season))
+                        .collect();
+                    if !chosen_seasons.is_empty() {
+                        self.delete_modal = None;
+                        self.loading = true;
+                        return Some(UiCommand::RemoveSeasons {
+                            series_id: media_id,
+                            seasons: chosen_seasons,
+                        });
+                    }
                 }
                 _ => {}
             }
@@ -224,6 +338,27 @@ impl AppState {
                         });
                     }
                 }
+                KeyCode::Char('x') => {
+                    if let Some(media) = self.selected_media()
+                        && let Some(media_id) = media.id.clone()
+                    {
+                        let title = media.title.clone();
+                        let is_series = media.media_type == MediaType::Series;
+                        self.delete_modal = Some(DeleteMediaModal {
+                            media_id: media_id.clone(),
+                            title: title.clone(),
+                            is_series,
+                            seasons: Vec::new(),
+                            selected_seasons: Vec::new(),
+                            cursor: 0,
+                            loading_episodes: is_series,
+                        });
+                        if is_series {
+                            self.loading = true;
+                            return Some(UiCommand::LoadEpisodesForDelete { media_id, title });
+                        }
+                    }
+                }
                 KeyCode::Char('r') => {
                     self.loading = true;
                     return Some(UiCommand::RefreshCatalog);
@@ -271,6 +406,13 @@ impl AppState {
                 }
                 KeyCode::Char('e') => {
                     self.editing_scan_path = true;
+                }
+                KeyCode::Char('c') => {
+                    let path = self.scan_path.trim().to_string();
+                    if !path.is_empty() {
+                        self.loading = true;
+                        return Some(UiCommand::CheckMissing { path });
+                    }
                 }
                 KeyCode::Char('s') | KeyCode::Enter => {
                     let path = self.scan_path.trim().to_string();
@@ -351,6 +493,44 @@ impl AppState {
                 self.status_message = Some(format!("Erreur : {e}"));
             }
             AppEvent::StorageLoaded(Err(e)) => self.freebox_error = Some(e),
+            AppEvent::MissingFound(Ok(items)) => {
+                if items.is_empty() {
+                    self.status_message = Some("Aucun programme disparu détecté.".into());
+                } else {
+                    let count = items.len();
+                    self.missing_modal = Some(MissingCleanModal {
+                        selected: vec![false; count],
+                        items,
+                        cursor: 0,
+                    });
+                    self.status_message =
+                        Some(format!("{count} programme(s) disparu(s) détecté(s)."));
+                }
+            }
+            AppEvent::MissingFound(Err(e)) => {
+                self.status_message = Some(format!("Erreur : {e}"));
+            }
+            AppEvent::EpisodesForDeleteLoaded { media_id, result } => match result {
+                Ok(episodes) => {
+                    if let Some(modal) = self.delete_modal.as_mut()
+                        && modal.media_id == media_id
+                    {
+                        let mut counts: BTreeMap<u64, usize> = BTreeMap::new();
+                        for ep in episodes {
+                            *counts.entry(ep.season).or_insert(0) += 1;
+                        }
+                        let seasons: Vec<(u64, usize)> = counts.into_iter().collect();
+                        modal.selected_seasons = vec![false; seasons.len()];
+                        modal.seasons = seasons;
+                        modal.cursor = 0;
+                        modal.loading_episodes = false;
+                    }
+                }
+                Err(e) => {
+                    self.delete_modal = None;
+                    self.status_message = Some(format!("Erreur : {e}"));
+                }
+            },
         }
     }
 }
@@ -378,6 +558,19 @@ pub enum UiCommand {
     RunScan {
         path: String,
     },
+    CheckMissing {
+        path: String,
+    },
+    CleanMissing(Vec<MissingItem>),
+    LoadEpisodesForDelete {
+        media_id: String,
+        title: String,
+    },
+    RemoveMedia(String),
+    RemoveSeasons {
+        series_id: String,
+        seasons: Vec<u64>,
+    },
 }
 
 #[derive(Debug)]
@@ -389,9 +582,30 @@ pub enum AppEvent {
     StorageLoaded(Result<Vec<PartitionInfo>, String>),
     ScanLog(String),
     ScanFinished(Result<IndexReport, String>),
+    MissingFound(Result<Vec<MissingItem>, String>),
+    EpisodesForDeleteLoaded {
+        media_id: String,
+        result: Result<Vec<Episode>, String>,
+    },
 }
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct NewProfileForm {
     pub name: String,
     pub is_kid: bool,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingCleanModal {
+    pub items: Vec<MissingItem>,
+    pub selected: Vec<bool>,
+    pub cursor: usize,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeleteMediaModal {
+    pub media_id: String,
+    pub title: String,
+    pub is_series: bool,
+    pub seasons: Vec<(u64, usize)>,
+    pub selected_seasons: Vec<bool>,
+    pub cursor: usize,
+    pub loading_episodes: bool,
 }

@@ -23,7 +23,8 @@ fn parses_scan_with_and_without_path() {
         without.command,
         Some(Commands::Scan {
             path: None,
-            profiles
+            profiles,
+            clean: false,
         }) if profiles.is_empty()
     ));
 
@@ -32,7 +33,8 @@ fn parses_scan_with_and_without_path() {
         with.command,
         Some(Commands::Scan {
             path: Some(p),
-            profiles
+            profiles,
+            clean: false,
         }) if p == "/Freebox/Films" && profiles.is_empty()
     ));
 
@@ -44,14 +46,56 @@ fn parses_scan_with_and_without_path() {
         "p1",
         "--profile",
         "p2",
+        "--clean",
     ])
     .unwrap();
     assert!(matches!(
         with_profiles.command,
         Some(Commands::Scan {
             path: Some(p),
-            profiles
+            profiles,
+            clean: true,
         }) if p == "/Freebox/Films" && profiles == vec!["p1", "p2"]
+    ));
+}
+
+#[test]
+fn parses_media_rm_and_clean_subcommands() {
+    let rm_all = Cli::try_parse_from(["cinematex", "media", "rm", "m1"]).unwrap();
+    assert!(matches!(
+        rm_all.command,
+        Some(Commands::Media {
+            action: MediaAction::Rm { id, seasons }
+        }) if id == "m1" && seasons.is_empty()
+    ));
+
+    let rm_seasons = Cli::try_parse_from([
+        "cinematex",
+        "media",
+        "rm",
+        "s1",
+        "--season",
+        "1",
+        "--season",
+        "3",
+    ])
+    .unwrap();
+    assert!(matches!(
+        rm_seasons.command,
+        Some(Commands::Media {
+            action: MediaAction::Rm { id, seasons }
+        }) if id == "s1" && seasons == vec![1, 3]
+    ));
+
+    let clean = Cli::try_parse_from(["cinematex", "media", "clean", "/Freebox", "-y"]).unwrap();
+    assert!(matches!(
+        clean.command,
+        Some(Commands::Media {
+            action: MediaAction::Clean {
+                path: Some(p),
+                yes: true,
+            }
+        }) if p == "/Freebox"
     ));
 }
 

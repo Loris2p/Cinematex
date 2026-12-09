@@ -1,7 +1,7 @@
 use super::*;
 use crate::freebox::PartitionInfo;
-use crate::indexer::IndexReport;
-use crate::models::{Media, MediaRequest, MediaType, Profile, RequestStatus};
+use crate::indexer::{IndexReport, MissingItem};
+use crate::models::{Episode, Media, MediaRequest, MediaType, Profile, RequestStatus};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
 use ratatui::{Terminal, backend::TestBackend};
 
@@ -424,4 +424,144 @@ fn format_bytes_formats_units() {
     assert_eq!(format_bytes(5 * 1024 * 1024), "5.0 Mo");
     assert_eq!(format_bytes(10 * 1024 * 1024 * 1024), "10.0 Go");
     assert_eq!(format_bytes(2 * 1024 * 1024 * 1024 * 1024), "2.00 To");
+}
+
+#[test]
+fn missing_modal_supports_select_all_toggle_and_clean_command() {
+    let mut state = AppState::new();
+    let item1 = MissingItem::Movie {
+        media_id: "m1".into(),
+        title: "Matrix".into(),
+        file_path: "/Freebox/Matrix.mkv".into(),
+    };
+    let item2 = MissingItem::Episode {
+        series_id: "s1".into(),
+        series_title: "Lost".into(),
+        episode_id: "ep1".into(),
+        season: 1,
+        episode: 1,
+        file_path: "/Freebox/Lost.S01E01.mkv".into(),
+    };
+    state.apply_event(AppEvent::MissingFound(Ok(vec![
+        item1.clone(),
+        item2.clone(),
+    ])));
+    assert!(state.missing_modal.is_some());
+
+    // Enter with nothing selected does nothing.
+    assert_eq!(state.handle_key(press(KeyCode::Enter)), None);
+    assert!(state.missing_modal.is_some());
+
+    // `a` selects all; `a` again deselects all; Space toggles item 0.
+    assert_eq!(state.handle_key(press(KeyCode::Char('a'))), None);
+    assert_eq!(
+        state.missing_modal.as_ref().unwrap().selected,
+        vec![true, true]
+    );
+    assert_eq!(state.handle_key(press(KeyCode::Char('a'))), None);
+    assert_eq!(
+        state.missing_modal.as_ref().unwrap().selected,
+        vec![false, false]
+    );
+    assert_eq!(state.handle_key(press(KeyCode::Char(' '))), None);
+    assert_eq!(
+        state.missing_modal.as_ref().unwrap().selected,
+        vec![true, false]
+    );
+
+    // Render modal cleanly.
+    let rendered = render_to_string(&state, 120, 24);
+    assert!(rendered.contains("Programmes disparus (1/2"));
+    assert!(rendered.contains("Matrix"));
+
+    // Enter emits CleanMissing with only checked item.
+    assert_eq!(
+        state.handle_key(press(KeyCode::Enter)),
+        Some(UiCommand::CleanMissing(vec![item1]))
+    );
+    assert!(state.missing_modal.is_none());
+}
+
+#[test]
+fn delete_modal_handles_movie_and_series_seasons_or_full_delete() {
+    let mut state = AppState::new();
+    state.active_tab = Tab::Catalog;
+    let mut series = sample_media("s1", "Agents", vec![]);
+    series.media_type = MediaType::Series;
+    series.file_path = None;
+    state.apply_event(AppEvent::MediaLoaded(Ok(vec![
+        sample_media("m1", "Inception", vec![]),
+        series,
+    ])));
+
+    // Movie: `x` opens confirmation, Enter emits RemoveMedia.
+    assert_eq!(state.handle_key(press(KeyCode::Char('x'))), None);
+    assert!(state.delete_modal.is_some());
+    let rendered_movie = render_to_string(&state, 120, 24);
+    assert!(rendered_movie.contains("Supprimer : Inception"));
+    assert_eq!(
+        state.handle_key(press(KeyCode::Enter)),
+        Some(UiCommand::RemoveMedia("m1".into()))
+    );
+    assert!(state.delete_modal.is_none());
+
+    // Series: `x` requests episodes.
+    assert_eq!(state.handle_key(press(KeyCode::Down)), None);
+    assert_eq!(
+        state.handle_key(press(KeyCode::Char('x'))),
+        Some(UiCommand::LoadEpisodesForDelete {
+            media_id: "s1".into(),
+            title: "Agents".into(),
+        })
+    );
+    state.apply_event(AppEvent::EpisodesForDeleteLoaded {
+        media_id: "s1".into(),
+        result: Ok(vec![
+            Episode {
+                id: Some("e1".into()),
+                season: 1,
+                episode: 1,
+                title: "Pilot".into(),
+                file_path: "/S1E1.mkv".into(),
+            },
+            Episode {
+                id: Some("e2".into()),
+                season: 2,
+                episode: 1,
+                title: "S2".into(),
+                file_path: "/S2E1.mkv".into(),
+            },
+        ]),
+    });
+
+    // Check only season 1 -> RemoveSeasons([1]).
+    assert_eq!(state.handle_key(press(KeyCode::Char(' '))), None);
+    let rendered_series = render_to_string(&state, 120, 24);
+    assert!(rendered_series.contains("Saison 01"));
+    assert!(rendered_series.contains("Saison 02"));
+    assert_eq!(
+        state.handle_key(press(KeyCode::Enter)),
+        Some(UiCommand::RemoveSeasons {
+            series_id: "s1".into(),
+            seasons: vec![1],
+        })
+    );
+
+    // Re-open and press `a` (all seasons) -> RemoveMedia("s1").
+    let _ = state.handle_key(press(KeyCode::Char('x')));
+    state.apply_event(AppEvent::EpisodesForDeleteLoaded {
+        media_id: "s1".into(),
+        result: Ok(vec![Episode {
+            id: Some("e2".into()),
+            season: 2,
+            episode: 1,
+            title: "S2".into(),
+            file_path: "/S2E1.mkv".into(),
+        }]),
+    });
+    assert_eq!(state.handle_key(press(KeyCode::Char('a'))), None);
+    assert_eq!(
+        state.handle_key(press(KeyCode::Enter)),
+        Some(UiCommand::RemoveMedia("s1".into()))
+    );
 }

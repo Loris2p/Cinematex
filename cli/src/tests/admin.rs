@@ -362,3 +362,117 @@ async fn list_media_decodes_media_from_firestore() {
         "/v1/projects/cinematex-test/databases/(default)/documents/media?pageSize=300"
     );
 }
+
+#[tokio::test]
+async fn remove_media_deletes_episodes_then_parent_document() {
+    let (base, handle) = spawn_mock_firebase(vec![
+        json!({
+            "documents": [
+                {
+                    "name": "projects/cinematex-test/databases/(default)/documents/media/s1/episodes/ep1",
+                    "fields": {
+                        "season": { "integerValue": "1" },
+                        "episode": { "integerValue": "1" },
+                        "title": { "stringValue": "Pilot" },
+                        "file_path": { "stringValue": "/Series/S01E01.mkv" }
+                    }
+                }
+            ]
+        }),
+        json!({}),
+        json!({}),
+    ]);
+    let mut fb = test_firebase_client(&base);
+
+    let deleted_eps = remove_media(&mut fb, "s1").await.unwrap();
+    assert_eq!(deleted_eps, 1);
+
+    let reqs = handle.join().unwrap();
+    assert_eq!(reqs.len(), 4);
+    assert_eq!(reqs[2].method, "DELETE");
+    assert_eq!(
+        reqs[2].path,
+        "/v1/projects/cinematex-test/databases/(default)/documents/media/s1/episodes/ep1"
+    );
+    assert_eq!(reqs[3].method, "DELETE");
+    assert_eq!(
+        reqs[3].path,
+        "/v1/projects/cinematex-test/databases/(default)/documents/media/s1"
+    );
+}
+
+#[tokio::test]
+async fn remove_seasons_deletes_only_targeted_season_and_keeps_series_when_others_remain() {
+    let (base, handle) = spawn_mock_firebase(vec![
+        json!({
+            "documents": [
+                {
+                    "name": "projects/cinematex-test/databases/(default)/documents/media/s1/episodes/ep1",
+                    "fields": {
+                        "season": { "integerValue": "1" },
+                        "episode": { "integerValue": "1" },
+                        "title": { "stringValue": "S1E1" },
+                        "file_path": { "stringValue": "/Series/S01E01.mkv" }
+                    }
+                },
+                {
+                    "name": "projects/cinematex-test/databases/(default)/documents/media/s1/episodes/ep2",
+                    "fields": {
+                        "season": { "integerValue": "2" },
+                        "episode": { "integerValue": "1" },
+                        "title": { "stringValue": "S2E1" },
+                        "file_path": { "stringValue": "/Series/S02E01.mkv" }
+                    }
+                }
+            ]
+        }),
+        json!({}),
+    ]);
+    let mut fb = test_firebase_client(&base);
+
+    let (deleted, series_deleted) = remove_seasons(&mut fb, "s1", &[1]).await.unwrap();
+    assert_eq!(deleted, 1);
+    assert!(!series_deleted);
+
+    let reqs = handle.join().unwrap();
+    assert_eq!(reqs.len(), 3);
+    assert_eq!(reqs[2].method, "DELETE");
+    assert_eq!(
+        reqs[2].path,
+        "/v1/projects/cinematex-test/databases/(default)/documents/media/s1/episodes/ep1"
+    );
+}
+
+#[tokio::test]
+async fn remove_seasons_deletes_series_when_all_seasons_removed() {
+    let (base, handle) = spawn_mock_firebase(vec![
+        json!({
+            "documents": [
+                {
+                    "name": "projects/cinematex-test/databases/(default)/documents/media/s1/episodes/ep1",
+                    "fields": {
+                        "season": { "integerValue": "1" },
+                        "episode": { "integerValue": "1" },
+                        "title": { "stringValue": "S1E1" },
+                        "file_path": { "stringValue": "/Series/S01E01.mkv" }
+                    }
+                }
+            ]
+        }),
+        json!({}),
+        json!({}),
+    ]);
+    let mut fb = test_firebase_client(&base);
+
+    let (deleted, series_deleted) = remove_seasons(&mut fb, "s1", &[1]).await.unwrap();
+    assert_eq!(deleted, 1);
+    assert!(series_deleted);
+
+    let reqs = handle.join().unwrap();
+    assert_eq!(reqs.len(), 4);
+    assert_eq!(reqs[3].method, "DELETE");
+    assert_eq!(
+        reqs[3].path,
+        "/v1/projects/cinematex-test/databases/(default)/documents/media/s1"
+    );
+}

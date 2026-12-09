@@ -27,6 +27,14 @@ pub enum Commands {
         /// Profil pour le scan
         #[arg(long = "profile")]
         profiles: Vec<String>,
+        /// Nettoyer automatiquement les programmes disparus sous ce dossier
+        #[arg(long = "clean")]
+        clean: bool,
+    },
+    /// Gestion du catalogue médias (suppression récursive / saisons, nettoyage des disparus)
+    Media {
+        #[command(subcommand)]
+        action: MediaAction,
     },
     /// Gestion des profils utilisateurs
     Profile {
@@ -94,6 +102,24 @@ pub enum RequestAction {
     Reject { id: String },
     /// Accepter une demande par son ID Firestore
     Accept { id: String },
+}
+#[derive(Debug, Subcommand)]
+pub enum MediaAction {
+    /// Supprimer un média (ou uniquement certaines saisons d'une série) de Firestore
+    Rm {
+        id: String,
+        /// Numéro(s) de saison à supprimer (répétable, ex: --season 1 --season 2)
+        #[arg(long = "season")]
+        seasons: Vec<u64>,
+    },
+    /// Détecter et nettoyer les programmes disparus de la Freebox
+    Clean {
+        /// Chemin du dossier sur la Freebox (défaut: freebox.media_root)
+        path: Option<String>,
+        /// Supprimer sans demander de confirmation interactive
+        #[arg(long = "yes", short = 'y')]
+        yes: bool,
+    },
 }
 
 #[cfg(test)]
