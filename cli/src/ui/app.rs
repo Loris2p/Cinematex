@@ -79,6 +79,7 @@ pub struct AppState {
     pub selected_scan_log: usize,
     pub missing_modal: Option<MissingCleanModal>,
     pub delete_modal: Option<DeleteMediaModal>,
+    pub poster_modal: Option<PosterModal>,
 }
 impl AppState {
     pub fn new() -> Self {
@@ -248,6 +249,16 @@ impl AppState {
             return None;
         }
 
+        if self.poster_modal.is_some() {
+            if matches!(
+                key.code,
+                KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('i')
+            ) {
+                self.poster_modal = None;
+            }
+            return None;
+        }
+
         match key.code {
             KeyCode::Char('q') | KeyCode::Esc => {
                 self.should_quit = true;
@@ -292,6 +303,26 @@ impl AppState {
                     if let Some(id) = self.selected_request().and_then(|r| r.id.clone()) {
                         self.loading = true;
                         return Some(UiCommand::RejectRequest(id));
+                    }
+                }
+                KeyCode::Char('i') => {
+                    if let Some(req) = self.selected_request() {
+                        match req.poster_url.as_deref() {
+                            Some(url) if !url.is_empty() => {
+                                let url = url.to_string();
+                                self.poster_modal = Some(PosterModal {
+                                    title: req.title.clone(),
+                                    url: url.clone(),
+                                    loading: true,
+                                    error: None,
+                                });
+                                return Some(UiCommand::LoadPoster { url });
+                            }
+                            _ => {
+                                self.status_message =
+                                    Some("Aucune jaquette disponible pour cette demande.".into());
+                            }
+                        }
                     }
                 }
                 _ => {}
@@ -356,6 +387,23 @@ impl AppState {
                         if is_series {
                             self.loading = true;
                             return Some(UiCommand::LoadEpisodesForDelete { media_id, title });
+                        }
+                    }
+                }
+                KeyCode::Char('i') => {
+                    if let Some(media) = self.selected_media() {
+                        if media.poster_url.is_empty() {
+                            self.status_message =
+                                Some("Aucune jaquette disponible pour ce média.".into());
+                        } else {
+                            let url = media.poster_url.clone();
+                            self.poster_modal = Some(PosterModal {
+                                title: media.title.clone(),
+                                url: url.clone(),
+                                loading: true,
+                                error: None,
+                            });
+                            return Some(UiCommand::LoadPoster { url });
                         }
                     }
                 }
@@ -438,6 +486,14 @@ impl AppState {
     }
     pub fn selected_profile(&self) -> Option<&Profile> {
         self.profiles.get(self.selected_profile)
+    }
+    pub fn mark_poster_ready(&mut self, url: &str) {
+        if let Some(modal) = self.poster_modal.as_mut()
+            && modal.url == url
+        {
+            modal.loading = false;
+            modal.error = None;
+        }
     }
     pub fn apply_event(&mut self, event: AppEvent) {
         self.loading = false;
@@ -531,6 +587,17 @@ impl AppState {
                     self.status_message = Some(format!("Erreur : {e}"));
                 }
             },
+            AppEvent::PosterLoaded { url, result } => {
+                if let Some(modal) = self.poster_modal.as_mut()
+                    && modal.url == url
+                {
+                    modal.loading = false;
+                    match result {
+                        Ok(_) => modal.error = None,
+                        Err(e) => modal.error = Some(e),
+                    }
+                }
+            }
         }
     }
 }
@@ -571,6 +638,9 @@ pub enum UiCommand {
         series_id: String,
         seasons: Vec<u64>,
     },
+    LoadPoster {
+        url: String,
+    },
 }
 
 #[derive(Debug)]
@@ -586,6 +656,10 @@ pub enum AppEvent {
     EpisodesForDeleteLoaded {
         media_id: String,
         result: Result<Vec<Episode>, String>,
+    },
+    PosterLoaded {
+        url: String,
+        result: Result<image::DynamicImage, String>,
     },
 }
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -608,4 +682,11 @@ pub struct DeleteMediaModal {
     pub selected_seasons: Vec<bool>,
     pub cursor: usize,
     pub loading_episodes: bool,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PosterModal {
+    pub title: String,
+    pub url: String,
+    pub loading: bool,
+    pub error: Option<String>,
 }

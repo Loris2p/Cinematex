@@ -22,6 +22,8 @@ use ratatui::{
     style::{Color, Modifier, Style},
     widgets::{Block, Clear, LineGauge, List, ListItem, ListState, Paragraph, Tabs, Wrap},
 };
+use ratatui_image::{StatefulImage, picker::Picker, protocol::StatefulProtocol};
+use std::{collections::HashMap, time::Duration};
 use tokio::sync::mpsc;
 
 pub async fn run() -> Result<()> {
@@ -38,6 +40,10 @@ async fn run_loop(terminal: &mut DefaultTerminal) -> Result<()> {
         .and_then(|s| s.freebox.media_root)
         .unwrap_or_else(|| "/Freebox".to_string());
 
+    // Must be called before EventStream::new() so crossterm doesn't consume stdin replies.
+    let picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
+    let mut poster_cache: HashMap<String, StatefulProtocol> = HashMap::new();
+
     let mut events = EventStream::new();
     let (tx, mut rx) = mpsc::unbounded_channel::<AppEvent>();
 
@@ -47,7 +53,7 @@ async fn run_loop(terminal: &mut DefaultTerminal) -> Result<()> {
     spawn_command(UiCommand::RefreshStorage, tx.clone());
 
     loop {
-        terminal.draw(|frame| draw(frame, &state))?;
+        terminal.draw(|frame| draw_with_posters(frame, &state, &mut poster_cache))?;
         if state.should_quit {
             break;
         }
@@ -56,8 +62,12 @@ async fn run_loop(terminal: &mut DefaultTerminal) -> Result<()> {
             maybe_event = events.next() => {
                 match maybe_event {
                     Some(Ok(Event::Key(key))) => {
-                        if let Some(cmd) = state.handle_key(key) {
-                            spawn_command(cmd, tx.clone());
+                        match state.handle_key(key) {
+                            Some(UiCommand::LoadPoster { url }) if poster_cache.contains_key(&url) => {
+                                state.mark_poster_ready(&url);
+                            }
+                            Some(cmd) => spawn_command(cmd, tx.clone()),
+                            None => {}
                         }
                     }
                     Some(Ok(_)) => {}
@@ -66,7 +76,13 @@ async fn run_loop(terminal: &mut DefaultTerminal) -> Result<()> {
                 }
             }
             Some(app_event) = rx.recv() => {
-                state.apply_event(app_event);
+                match app_event {
+                    AppEvent::PosterLoaded { url, result: Ok(img) } => {
+                        poster_cache.insert(url.clone(), picker.new_resize_protocol(img));
+                        state.mark_poster_ready(&url);
+                    }
+                    other => state.apply_event(other),
+                }
             }
             _ = tokio::signal::ctrl_c() => {
                 state.should_quit = true;
@@ -75,6 +91,34 @@ async fn run_loop(terminal: &mut DefaultTerminal) -> Result<()> {
     }
 
     Ok(())
+}
+
+async fn fetch_poster(url: &str) -> std::result::Result<image::DynamicImage, String> {
+    let http_cfg = Settings::load().ok().map(|s| s.http);
+    let connect_timeout =
+        Duration::from_secs(http_cfg.as_ref().map_or(5, |h| h.connect_timeout_secs));
+    let request_timeout =
+        Duration::from_secs(http_cfg.as_ref().map_or(15, |h| h.request_timeout_secs));
+    let client = reqwest::Client::builder()
+        .connect_timeout(connect_timeout)
+        .timeout(request_timeout)
+        .build()
+        .map_err(|e| format!("Client HTTP : {e}"))?;
+    let bytes = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| format!("Téléchargement : {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("Réponse HTTP : {e}"))?
+        .bytes()
+        .await
+        .map_err(|e| format!("Lecture corps : {e}"))?;
+    tokio::task::spawn_blocking(move || {
+        image::load_from_memory(&bytes).map_err(|e| format!("Décodage image : {e}"))
+    })
+    .await
+    .map_err(|e| format!("Tâche décodage : {e}"))?
 }
 
 async fn open_freebox() -> Result<(Settings, FreeboxClient)> {
@@ -149,6 +193,11 @@ fn spawn_command(cmd: UiCommand, tx: mpsc::UnboundedSender<AppEvent>) {
                 .await
                 .map_err(|e| e.to_string());
                 let _ = tx.send(AppEvent::MissingFound(res));
+                return;
+            }
+            UiCommand::LoadPoster { url } => {
+                let result = fetch_poster(&url).await;
+                let _ = tx.send(AppEvent::PosterLoaded { url, result });
                 return;
             }
             _ => {}
@@ -319,12 +368,23 @@ fn spawn_command(cmd: UiCommand, tx: mpsc::UnboundedSender<AppEvent>) {
             }
             UiCommand::RefreshStorage
             | UiCommand::RunScan { .. }
-            | UiCommand::CheckMissing { .. } => unreachable!(),
+            | UiCommand::CheckMissing { .. }
+            | UiCommand::LoadPoster { .. } => unreachable!(),
         }
     });
 }
 
+#[cfg(test)]
 pub fn draw(frame: &mut Frame, state: &AppState) {
+    let mut empty_cache = HashMap::new();
+    draw_with_posters(frame, state, &mut empty_cache);
+}
+
+pub(crate) fn draw_with_posters(
+    frame: &mut Frame,
+    state: &AppState,
+    poster_cache: &mut HashMap<String, StatefulProtocol>,
+) {
     let [header, body, footer] = Layout::vertical([
         Constraint::Length(3),
         Constraint::Min(0),
@@ -368,7 +428,9 @@ pub fn draw(frame: &mut Frame, state: &AppState) {
         ),
     }
 
-    let default_hint = if state.missing_modal.is_some() {
+    let default_hint = if state.poster_modal.is_some() {
+        "Jaquette : Esc / q / i fermer"
+    } else if state.missing_modal.is_some() {
         "Disparus : ↑/↓ naviguer | Espace cocher | a tout sélectionner | Entrée nettoyer | Esc fermer"
     } else if state.delete_modal.is_some() {
         "Suppression : Espace cocher saison | a tout sélectionner | Entrée confirmer | Esc annuler"
@@ -380,10 +442,10 @@ pub fn draw(frame: &mut Frame, state: &AppState) {
         match state.active_tab {
             Tab::Home => "Tab/←/→ ou 1-6 : onglets | r : rafraîchir Freebox | q/Esc : quitter",
             Tab::Requests => {
-                "↑/↓ ou j/k : naviguer | a : approuver | x : rejeter | r : rafraîchir | q : quitter"
+                "↑/↓ ou j/k : naviguer | a : approuver | x : rejeter | i : jaquette | r : rafraîchir"
             }
             Tab::Catalog => {
-                "↑/↓ : naviguer | p : panneau | Espace : accès | x : supprimer | r : rafraîchir"
+                "↑/↓ : naviguer | p : panneau | Espace : accès | i : jaquette | x : supprimer | r : rafraîchir"
             }
             Tab::Profiles => {
                 "↑/↓ ou j/k : naviguer | n : nouveau profil | x : supprimer | r : rafraîchir"
@@ -400,6 +462,49 @@ pub fn draw(frame: &mut Frame, state: &AppState) {
         draw_missing_modal(frame, body, modal);
     } else if let Some(modal) = &state.delete_modal {
         draw_delete_modal(frame, body, modal);
+    } else if let Some(modal) = &state.poster_modal {
+        draw_poster_modal(frame, body, modal, poster_cache.get_mut(&modal.url));
+    }
+}
+
+fn draw_poster_modal(
+    frame: &mut Frame,
+    area: Rect,
+    modal: &app::PosterModal,
+    protocol: Option<&mut StatefulProtocol>,
+) {
+    let popup = centered_rect(50, 75, area);
+    frame.render_widget(Clear, popup);
+
+    let block = Block::bordered()
+        .title(format!(" Jaquette : {} ", modal.title))
+        .border_style(Style::default().fg(Color::Cyan));
+
+    if modal.loading {
+        let p = Paragraph::new("Chargement de la jaquette…").block(block);
+        frame.render_widget(p, popup);
+        return;
+    }
+
+    if let Some(err) = &modal.error {
+        let p = Paragraph::new(format!(
+            "Impossible de charger la jaquette :\n{err}\n\n[Esc / q / i] Fermer"
+        ))
+        .wrap(Wrap { trim: false })
+        .block(block);
+        frame.render_widget(p, popup);
+        return;
+    }
+
+    let inner = block.inner(popup);
+    frame.render_widget(block, popup);
+
+    if let Some(protocol) = protocol {
+        frame.render_stateful_widget(StatefulImage::default(), inner, protocol);
+    } else {
+        let p = Paragraph::new("Jaquette indisponible.\n\n[Esc / q / i] Fermer")
+            .wrap(Wrap { trim: false });
+        frame.render_widget(p, inner);
     }
 }
 
