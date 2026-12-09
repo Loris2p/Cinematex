@@ -200,5 +200,5 @@ pub async fn index_directory_with_log<F: FnMut(String)>(
 }
 
 #[cfg(test)]
-#[path = "../tests/indexer.rs"]
+#[path = "../tests/indexer/mod.rs"]
 mod tests;

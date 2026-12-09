@@ -96,5 +96,5 @@ async fn run_loop(terminal: &mut DefaultTerminal) -> Result<()> {
 }
 
 #[cfg(test)]
-#[path = "../tests/ui.rs"]
+#[path = "../tests/ui/mod.rs"]
 mod tests;
