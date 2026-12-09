@@ -78,3 +78,7 @@ pub async fn dispatch(args: Cli) -> Result<()> {
         Some(Commands::Request { action }) => admin::run_request(action).await,
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/commands.rs"]
+mod tests;

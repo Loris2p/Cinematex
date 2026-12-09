@@ -132,164 +132,166 @@ pub(crate) fn spawn_command(cmd: UiCommand, tx: mpsc::UnboundedSender<AppEvent>)
             }
         };
 
-        match cmd {
-            UiCommand::RefreshRequests => {
-                let res = list_requests(&mut fb).await.map_err(|e| e.to_string());
+        handle_firebase_command(cmd, &mut fb, &tx).await;
+    });
+}
+
+pub(crate) async fn handle_firebase_command(
+    cmd: UiCommand,
+    fb: &mut crate::firebase::FirebaseClient,
+    tx: &mpsc::UnboundedSender<AppEvent>,
+) {
+    match cmd {
+        UiCommand::RefreshRequests => {
+            let res = list_requests(fb).await.map_err(|e| e.to_string());
+            let _ = tx.send(AppEvent::RequestsLoaded(res));
+        }
+        UiCommand::ApproveRequest(id) => match accept_request(fb, &id).await {
+            Ok(()) => {
+                let res = list_requests(fb).await.map_err(|e| e.to_string());
                 let _ = tx.send(AppEvent::RequestsLoaded(res));
+                let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
+                    "Demande `{id}` approuvée."
+                ))));
             }
-            UiCommand::ApproveRequest(id) => match accept_request(&mut fb, &id).await {
-                Ok(()) => {
-                    let res = list_requests(&mut fb).await.map_err(|e| e.to_string());
-                    let _ = tx.send(AppEvent::RequestsLoaded(res));
-                    let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
-                        "Demande `{id}` approuvée."
-                    ))));
-                }
-                Err(err) => {
-                    let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
-                }
-            },
-            UiCommand::RejectRequest(id) => match reject_request(&mut fb, &id).await {
-                Ok(()) => {
-                    let res = list_requests(&mut fb).await.map_err(|e| e.to_string());
-                    let _ = tx.send(AppEvent::RequestsLoaded(res));
-                    let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
-                        "Demande `{id}` rejetée."
-                    ))));
-                }
-                Err(err) => {
-                    let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
-                }
-            },
-            UiCommand::RefreshCatalog => {
-                let media_res = list_media(&mut fb).await.map_err(|e| e.to_string());
-                let _ = tx.send(AppEvent::MediaLoaded(media_res));
-                let profiles_res = list_profile(&mut fb).await.map_err(|e| e.to_string());
-                let _ = tx.send(AppEvent::ProfilesLoaded(profiles_res));
+            Err(err) => {
+                let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
             }
-            UiCommand::GrantAccess {
-                media_id,
-                profile_id,
-            } => match grant_access(&mut fb, &media_id, &profile_id).await {
-                Ok(()) => {
-                    let res = list_media(&mut fb).await.map_err(|e| e.to_string());
-                    let _ = tx.send(AppEvent::MediaLoaded(res));
-                    let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
-                        "Accès accordé ({profile_id} → {media_id})."
-                    ))));
-                }
-                Err(err) => {
-                    let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
-                }
-            },
-            UiCommand::RevokeAccess {
-                media_id,
-                profile_id,
-            } => match revoke_access(&mut fb, &media_id, &profile_id).await {
-                Ok(()) => {
-                    let res = list_media(&mut fb).await.map_err(|e| e.to_string());
-                    let _ = tx.send(AppEvent::MediaLoaded(res));
-                    let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
-                        "Accès révoqué ({profile_id} ↛ {media_id})."
-                    ))));
-                }
-                Err(err) => {
-                    let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
-                }
-            },
-            UiCommand::RefreshProfiles => {
-                let res = list_profile(&mut fb).await.map_err(|e| e.to_string());
+        },
+        UiCommand::RejectRequest(id) => match reject_request(fb, &id).await {
+            Ok(()) => {
+                let res = list_requests(fb).await.map_err(|e| e.to_string());
+                let _ = tx.send(AppEvent::RequestsLoaded(res));
+                let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
+                    "Demande `{id}` rejetée."
+                ))));
+            }
+            Err(err) => {
+                let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
+            }
+        },
+        UiCommand::RefreshCatalog => {
+            let media_res = list_media(fb).await.map_err(|e| e.to_string());
+            let _ = tx.send(AppEvent::MediaLoaded(media_res));
+            let profiles_res = list_profile(fb).await.map_err(|e| e.to_string());
+            let _ = tx.send(AppEvent::ProfilesLoaded(profiles_res));
+        }
+        UiCommand::GrantAccess {
+            media_id,
+            profile_id,
+        } => match grant_access(fb, &media_id, &profile_id).await {
+            Ok(()) => {
+                let res = list_media(fb).await.map_err(|e| e.to_string());
+                let _ = tx.send(AppEvent::MediaLoaded(res));
+                let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
+                    "Accès accordé ({profile_id} → {media_id})."
+                ))));
+            }
+            Err(err) => {
+                let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
+            }
+        },
+        UiCommand::RevokeAccess {
+            media_id,
+            profile_id,
+        } => match revoke_access(fb, &media_id, &profile_id).await {
+            Ok(()) => {
+                let res = list_media(fb).await.map_err(|e| e.to_string());
+                let _ = tx.send(AppEvent::MediaLoaded(res));
+                let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
+                    "Accès révoqué ({profile_id} ↛ {media_id})."
+                ))));
+            }
+            Err(err) => {
+                let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
+            }
+        },
+        UiCommand::RefreshProfiles => {
+            let res = list_profile(fb).await.map_err(|e| e.to_string());
+            let _ = tx.send(AppEvent::ProfilesLoaded(res));
+        }
+        UiCommand::AddProfile { name, is_kid } => match add_profile(fb, &name, "", is_kid).await {
+            Ok(_) => {
+                let res = list_profile(fb).await.map_err(|e| e.to_string());
                 let _ = tx.send(AppEvent::ProfilesLoaded(res));
+                let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
+                    "Profil `{name}` créé."
+                ))));
             }
-            UiCommand::AddProfile { name, is_kid } => {
-                match add_profile(&mut fb, &name, "", is_kid).await {
-                    Ok(_) => {
-                        let res = list_profile(&mut fb).await.map_err(|e| e.to_string());
-                        let _ = tx.send(AppEvent::ProfilesLoaded(res));
-                        let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
-                            "Profil `{name}` créé."
-                        ))));
-                    }
-                    Err(err) => {
-                        let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
-                    }
-                }
+            Err(err) => {
+                let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
             }
-            UiCommand::RemoveProfile(id) => match remove_profile(&mut fb, &id).await {
-                Ok(()) => {
-                    let res = list_profile(&mut fb).await.map_err(|e| e.to_string());
-                    let _ = tx.send(AppEvent::ProfilesLoaded(res));
-                    let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
-                        "Profil `{id}` supprimé."
-                    ))));
-                }
-                Err(err) => {
-                    let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
-                }
-            },
-            UiCommand::CleanMissing(items) => {
-                match indexer::clean_missing_items(&mut fb, &items).await {
-                    Ok(deleted) => {
-                        let res = list_media(&mut fb).await.map_err(|e| e.to_string());
-                        let _ = tx.send(AppEvent::MediaLoaded(res));
-                        let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
-                            "{deleted} élément(s) disparu(s) nettoyé(s)."
-                        ))));
-                    }
-                    Err(err) => {
-                        let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
-                    }
-                }
+        },
+        UiCommand::RemoveProfile(id) => match remove_profile(fb, &id).await {
+            Ok(()) => {
+                let res = list_profile(fb).await.map_err(|e| e.to_string());
+                let _ = tx.send(AppEvent::ProfilesLoaded(res));
+                let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
+                    "Profil `{id}` supprimé."
+                ))));
             }
-            UiCommand::LoadEpisodesForDelete { media_id, .. } => {
-                let res = list_episodes(&mut fb, &media_id)
-                    .await
-                    .map_err(|e| e.to_string());
-                let _ = tx.send(AppEvent::EpisodesForDeleteLoaded {
-                    media_id,
-                    result: res,
-                });
+            Err(err) => {
+                let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
             }
-            UiCommand::RemoveMedia(id) => match remove_media(&mut fb, &id).await {
-                Ok(deleted_eps) => {
-                    let res = list_media(&mut fb).await.map_err(|e| e.to_string());
+        },
+        UiCommand::CleanMissing(items) => match indexer::clean_missing_items(fb, &items).await {
+            Ok(deleted) => {
+                let res = list_media(fb).await.map_err(|e| e.to_string());
+                let _ = tx.send(AppEvent::MediaLoaded(res));
+                let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
+                    "{deleted} élément(s) disparu(s) nettoyé(s)."
+                ))));
+            }
+            Err(err) => {
+                let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
+            }
+        },
+        UiCommand::LoadEpisodesForDelete { media_id, .. } => {
+            let res = list_episodes(fb, &media_id)
+                .await
+                .map_err(|e| e.to_string());
+            let _ = tx.send(AppEvent::EpisodesForDeleteLoaded {
+                media_id,
+                result: res,
+            });
+        }
+        UiCommand::RemoveMedia(id) => match remove_media(fb, &id).await {
+            Ok(deleted_eps) => {
+                let res = list_media(fb).await.map_err(|e| e.to_string());
+                let _ = tx.send(AppEvent::MediaLoaded(res));
+                let msg = if deleted_eps > 0 {
+                    format!("Média `{id}` et ses {deleted_eps} épisode(s) supprimés.")
+                } else {
+                    format!("Média `{id}` supprimé.")
+                };
+                let _ = tx.send(AppEvent::ActionFinished(Ok(msg)));
+            }
+            Err(err) => {
+                let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
+            }
+        },
+        UiCommand::RemoveSeasons { series_id, seasons } => {
+            match remove_seasons(fb, &series_id, &seasons).await {
+                Ok((deleted_eps, series_deleted)) => {
+                    let res = list_media(fb).await.map_err(|e| e.to_string());
                     let _ = tx.send(AppEvent::MediaLoaded(res));
-                    let msg = if deleted_eps > 0 {
-                        format!("Média `{id}` et ses {deleted_eps} épisode(s) supprimés.")
+                    let msg = if series_deleted {
+                        format!(
+                            "Série `{series_id}` entièrement supprimée ({deleted_eps} épisode(s))."
+                        )
                     } else {
-                        format!("Média `{id}` supprimé.")
+                        format!("{deleted_eps} épisode(s) supprimé(s) pour la série `{series_id}`.")
                     };
                     let _ = tx.send(AppEvent::ActionFinished(Ok(msg)));
                 }
                 Err(err) => {
                     let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
                 }
-            },
-            UiCommand::RemoveSeasons { series_id, seasons } => {
-                match remove_seasons(&mut fb, &series_id, &seasons).await {
-                    Ok((deleted_eps, series_deleted)) => {
-                        let res = list_media(&mut fb).await.map_err(|e| e.to_string());
-                        let _ = tx.send(AppEvent::MediaLoaded(res));
-                        let msg = if series_deleted {
-                            format!(
-                                "Série `{series_id}` entièrement supprimée ({deleted_eps} épisode(s))."
-                            )
-                        } else {
-                            format!(
-                                "{deleted_eps} épisode(s) supprimé(s) pour la série `{series_id}`."
-                            )
-                        };
-                        let _ = tx.send(AppEvent::ActionFinished(Ok(msg)));
-                    }
-                    Err(err) => {
-                        let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
-                    }
-                }
             }
-            UiCommand::RefreshStorage
-            | UiCommand::RunScan { .. }
-            | UiCommand::CheckMissing { .. }
-            | UiCommand::LoadPoster { .. } => unreachable!(),
         }
-    });
+        UiCommand::RefreshStorage
+        | UiCommand::RunScan { .. }
+        | UiCommand::CheckMissing { .. }
+        | UiCommand::LoadPoster { .. } => unreachable!(),
+    }
 }

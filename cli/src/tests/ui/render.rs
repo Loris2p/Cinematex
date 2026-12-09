@@ -108,3 +108,92 @@ fn format_bytes_formats_units() {
     assert_eq!(format_bytes(10 * 1024 * 1024 * 1024), "10.0 Go");
     assert_eq!(format_bytes(2 * 1024 * 1024 * 1024 * 1024), "2.00 To");
 }
+
+#[test]
+fn draw_empty_error_and_detail_states_render_cleanly() {
+    let mut state = AppState::new();
+
+    // Home with Freebox error.
+    state.apply_event(AppEvent::StorageLoaded(Err("timeout".into())));
+    let home_err = render_to_string(&state, 100, 24);
+    assert!(home_err.contains("Indisponible (timeout)"));
+    assert!(home_err.contains("Impossible de lire le stockage Freebox"));
+
+    // Home with yellow (>=75%) and red (>=90%) partition gauges + empty label fallback.
+    state.apply_event(AppEvent::StorageLoaded(Ok(vec![
+        PartitionInfo {
+            label: String::new(),
+            state: "mounted".into(),
+            total_bytes: 1000,
+            used_bytes: 800,
+            free_bytes: 200,
+        },
+        PartitionInfo {
+            label: "Plein".into(),
+            state: "mounted".into(),
+            total_bytes: 1000,
+            used_bytes: 950,
+            free_bytes: 50,
+        },
+    ])));
+    let home_gauges = render_to_string(&state, 100, 24);
+    assert!(home_gauges.contains("Disque"));
+    assert!(home_gauges.contains("Plein"));
+
+    // Profiles detail panel (without new_profile form) & empty profiles.
+    state.active_tab = Tab::Profiles;
+    let profiles_empty = render_to_string(&state, 100, 24);
+    assert!(profiles_empty.contains("Aucun profil"));
+    let mut prof = sample_profile("p1", "Loris", false);
+    prof.avatar_url = "https://example.com/a.png".into();
+    prof.preferred_audio_lang = Some("fr".into());
+    prof.preferred_subtitle_lang = Some("en".into());
+    state.apply_event(AppEvent::ProfilesLoaded(Ok(vec![prof])));
+    let profiles_detail = render_to_string(&state, 100, 24);
+    assert!(profiles_detail.contains("Détails profil"));
+    assert!(profiles_detail.contains("https://example.com/a.png"));
+    assert!(profiles_detail.contains("fr"));
+
+    // Scan tab while loading and editing path.
+    state.active_tab = Tab::Scan;
+    state.status_message = None;
+    state.editing_scan_path = true;
+    state.loading = true;
+    let scan_loading = render_to_string(&state, 100, 24);
+    assert!(scan_loading.contains("Scan en cours"));
+    assert!(scan_loading.contains("Édition chemin Freebox"));
+
+    // Empty catalog and requests tabs.
+    state.editing_scan_path = false;
+    state.loading = false;
+    state.active_tab = Tab::Catalog;
+    let cat_empty = render_to_string(&state, 100, 24);
+    assert!(cat_empty.contains("Aucun média indexé"));
+    state.active_tab = Tab::Requests;
+    let req_empty = render_to_string(&state, 100, 24);
+    assert!(req_empty.contains("Aucune demande"));
+
+    // Delete modal: loading episodes + empty seasons.
+    state.delete_modal = Some(state::DeleteMediaModal {
+        media_id: "s1".into(),
+        title: "Dark".into(),
+        is_series: true,
+        seasons: vec![],
+        selected_seasons: vec![],
+        cursor: 0,
+        loading_episodes: true,
+    });
+    assert!(render_to_string(&state, 100, 24).contains("Chargement des saisons"));
+    state.delete_modal.as_mut().unwrap().loading_episodes = false;
+    assert!(render_to_string(&state, 100, 24).contains("Aucun épisode trouvé"));
+    state.delete_modal = None;
+
+    // Poster modal: loaded without cached protocol shows fallback text.
+    state.poster_modal = Some(state::PosterModal {
+        title: "Inception".into(),
+        url: "https://example.com/p.jpg".into(),
+        loading: false,
+        error: None,
+    });
+    assert!(render_to_string(&state, 100, 24).contains("Jaquette indisponible"));
+}

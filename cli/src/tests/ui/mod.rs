@@ -1,6 +1,7 @@
 mod modals;
 mod navigation;
 mod render;
+mod worker;
 
 use super::*;
 use crate::models::{Media, MediaRequest, MediaType, Profile, RequestStatus};

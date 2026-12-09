@@ -248,4 +248,45 @@ fn home_and_scan_tabs_commands_and_path_editing() {
         })
     );
     assert!(state.loading);
+
+    // Check missing (`c`) and scroll scan logs (`j` / `k`).
+    assert_eq!(
+        state.handle_key(press(KeyCode::Char('c'))),
+        Some(UiCommand::CheckMissing {
+            path: "/Disque dur/Films".into(),
+        })
+    );
+    state.apply_event(AppEvent::ScanLog("line 1".into()));
+    state.apply_event(AppEvent::ScanLog("line 2".into()));
+    assert_eq!(state.selected_scan_log, 1);
+    assert_eq!(state.handle_key(press(KeyCode::Up)), None);
+    assert_eq!(state.selected_scan_log, 0);
+    assert_eq!(state.handle_key(press(KeyCode::Down)), None);
+    assert_eq!(state.selected_scan_log, 1);
+
+    // MissingFound empty & EpisodesForDeleteLoaded error.
+    state.apply_event(AppEvent::MissingFound(Ok(vec![])));
+    assert!(state.missing_modal.is_none());
+    assert!(
+        state
+            .status_message
+            .as_deref()
+            .is_some_and(|m| m.contains("Aucun programme disparu"))
+    );
+
+    state.apply_event(AppEvent::EpisodesForDeleteLoaded {
+        media_id: "s1".into(),
+        result: Err("firestore down".into()),
+    });
+    assert!(state.delete_modal.is_none());
+    assert!(
+        state
+            .status_message
+            .as_deref()
+            .is_some_and(|m| m.contains("firestore down"))
+    );
+
+    // Torrents tab ignores unknown keys.
+    state.active_tab = Tab::Torrents;
+    assert_eq!(state.handle_key(press(KeyCode::Char('r'))), None);
 }

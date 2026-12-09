@@ -365,3 +365,100 @@ async fn index_directory_end_to_end_dedups_indexes_and_fulfills_requests() {
         .collect();
     assert_eq!(media_posts.len(), 2);
 }
+
+#[tokio::test]
+async fn index_directory_with_log_handles_episodes_fallback_and_emits_log_lines() {
+    let mut routes = HashMap::new();
+    routes.insert(
+        "GET /api_version".to_string(),
+        json!({ "api_version": "16.1", "api_base_url": "/api/" }),
+    );
+    routes.insert(
+        "GET /api/v16/login/".to_string(),
+        json!({ "success": true, "result": { "challenge": "c" } }),
+    );
+    routes.insert(
+        "POST /api/v16/login/session/".to_string(),
+        json!({ "success": true, "result": { "session_token": "tok" } }),
+    );
+    routes.insert(
+        fs_ls_route("/Series"),
+        json!({
+            "success": true,
+            "result": {
+                "entries": [
+                    file_entry("UnknownShow.S01E01.mkv", "/Series/UnknownShow.S01E01.mkv", 100, false),
+                    file_entry("1080p.mkv", "/Series/1080p.mkv", 50, false)
+                ]
+            }
+        }),
+    );
+    routes.insert(
+        "POST /v1/token".to_string(),
+        json!({ "id_token": "tok", "expires_in": "3600", "refresh_token": "test-refresh" }),
+    );
+    routes.insert(
+        "GET /v1/projects/cinematex-test/databases/(default)/documents/media".to_string(),
+        json!({}),
+    );
+    routes.insert(
+        "GET /v1/projects/cinematex-test/databases/(default)/documents/requests".to_string(),
+        json!({}),
+    );
+    routes.insert("GET /search/tv".to_string(), json!({ "results": [] }));
+    routes.insert(
+        "POST /v1/projects/cinematex-test/databases/(default)/documents/media".to_string(),
+        json!({
+            "name": "projects/cinematex-test/databases/(default)/documents/media/s-local",
+            "fields": {
+                "type": { "stringValue": "series" },
+                "title": { "stringValue": "UnknownShow" },
+                "overview": { "stringValue": "" },
+                "poster_url": { "stringValue": "" },
+                "backdrop_url": { "stringValue": "" },
+                "allowed_profiles": { "arrayValue": { "values": [] } }
+            }
+        }),
+    );
+    routes.insert(
+        "POST /v1/projects/cinematex-test/databases/(default)/documents/media/s-local/episodes"
+            .to_string(),
+        json!({
+            "name": "projects/cinematex-test/databases/(default)/documents/media/s-local/episodes/e-1",
+            "fields": {
+                "season": { "integerValue": "1" },
+                "episode": { "integerValue": "1" },
+                "title": { "stringValue": "S01E01" },
+                "file_path": { "stringValue": "/Series/UnknownShow.S01E01.mkv" }
+            }
+        }),
+    );
+
+    let (base, handle) = spawn_routed_mock_with_bodies(routes, 10);
+    let freebox = connected_client(&base).await;
+    let (tmdb, mut firebase) = test_clients_for_base(&base);
+    let settings = test_indexer_settings(2);
+
+    let mut logs = Vec::new();
+    let report = index_directory_with_log(
+        &freebox,
+        &tmdb,
+        &mut firebase,
+        "/Series",
+        &settings,
+        &[],
+        |line| logs.push(line),
+    )
+    .await
+    .expect("episode scan should succeed");
+
+    assert_eq!(report.indexed_episodes, 1);
+    assert_eq!(report.fallback_local, 1);
+    assert_eq!(report.unparsed, 1);
+    assert!(logs.iter().any(|l| l.contains("épisode indexé (local)")));
+    assert!(
+        logs.iter()
+            .any(|l| l.contains("nom de fichier non reconnu"))
+    );
+    let _ = handle.join();
+}

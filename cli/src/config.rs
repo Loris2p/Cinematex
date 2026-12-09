@@ -133,20 +133,35 @@ impl SecretStore for FileSecretStore {
 }
 
 pub fn firebase_env() -> Result<(&'static str, &'static str)> {
-    let Some(fb_project_id) = option_env!("FIREBASE_PROJECT_ID").filter(|s| !s.is_empty()) else {
+    resolve_firebase_env(
+        option_env!("FIREBASE_PROJECT_ID"),
+        option_env!("FIREBASE_WEB_API_KEY"),
+    )
+}
+
+fn resolve_firebase_env(
+    project_id: Option<&'static str>,
+    api_key: Option<&'static str>,
+) -> Result<(&'static str, &'static str)> {
+    let Some(fb_project_id) = project_id.filter(|s| !s.is_empty()) else {
         return Err(AppError::Config(
             "Clef FIREBASE_PROJECT_ID manquante dans le .env".to_string(),
         ));
     };
-    let Some(fb_api_key) = option_env!("FIREBASE_WEB_API_KEY").filter(|s| !s.is_empty()) else {
+    let Some(fb_api_key) = api_key.filter(|s| !s.is_empty()) else {
         return Err(AppError::Config(
             "Clef FIREBASE_WEB_API_KEY manquante dans le .env".to_string(),
         ));
     };
     Ok((fb_project_id, fb_api_key))
 }
+
 pub fn tmdb_token() -> Result<&'static str> {
-    let Some(res) = option_env!("TMDB_READING_TOKEN").filter(|s| !s.is_empty()) else {
+    resolve_tmdb_token(option_env!("TMDB_READING_TOKEN"))
+}
+
+fn resolve_tmdb_token(token: Option<&'static str>) -> Result<&'static str> {
+    let Some(res) = token.filter(|s| !s.is_empty()) else {
         return Err(AppError::Config(
             "Clef TMDB_READING_TOKEN manquante dans le .env".to_string(),
         ));
@@ -155,14 +170,14 @@ pub fn tmdb_token() -> Result<&'static str> {
 }
 
 fn config_dir() -> Result<PathBuf> {
-    let home = env::var("HOME")
-        .or_else(|_| env::var("USERPROFILE"))
-        .map_err(|_| {
-            AppError::Config(
-                "Variable d'environnement HOME OU USERPROFILE introuvables".to_string(),
-            )
-        })?;
-    Ok(PathBuf::from(home).join(".config/cinematex"))
+    config_dir_from(env::var("HOME").ok(), env::var("USERPROFILE").ok())
+}
+
+fn config_dir_from(home: Option<String>, userprofile: Option<String>) -> Result<PathBuf> {
+    let base = home.or(userprofile).ok_or_else(|| {
+        AppError::Config("Variable d'environnement HOME OU USERPROFILE introuvables".to_string())
+    })?;
+    Ok(PathBuf::from(base).join(".config/cinematex"))
 }
 #[cfg(test)]
 #[path = "tests/config.rs"]
