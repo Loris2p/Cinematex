@@ -1,6 +1,7 @@
 import 'package:cinematex_app/app.dart';
 import 'package:cinematex_app/domain/use_cases/home_feed_use_case.dart';
 import 'package:cinematex_app/ui/core/theme/app_theme_preset.dart';
+import 'package:cinematex_app/ui/core/theme/locale_view_model.dart';
 import 'package:cinematex_app/ui/core/theme/theme_view_model.dart';
 import 'package:cinematex_app/ui/core/widgets/adaptive_scaffold.dart';
 import 'package:cinematex_app/ui/features/auth/view_models/auth_view_model.dart';
@@ -59,6 +60,16 @@ class _FakeThemePresetViewModel extends ThemePresetViewModel {
   }
 }
 
+class _FakeLocaleViewModel extends LocaleViewModel {
+  @override
+  Future<Locale?> build() async => null;
+
+  @override
+  Future<void> setLocale(Locale? locale) async {
+    state = AsyncData(locale);
+  }
+}
+
 void main() {
   testWidgets('unauthenticated user sees LoginView in French and English', (
     tester,
@@ -75,6 +86,7 @@ void main() {
           themePresetViewModelProvider.overrideWith(
             _FakeThemePresetViewModel.new,
           ),
+          localeViewModelProvider.overrideWith(_FakeLocaleViewModel.new),
         ],
         child: const CinematexApp(locale: Locale('fr')),
       ),
@@ -96,6 +108,7 @@ void main() {
           themePresetViewModelProvider.overrideWith(
             _FakeThemePresetViewModel.new,
           ),
+          localeViewModelProvider.overrideWith(_FakeLocaleViewModel.new),
         ],
         child: const CinematexApp(locale: Locale('en')),
       ),
@@ -144,6 +157,7 @@ void main() {
           themePresetViewModelProvider.overrideWith(
             _FakeThemePresetViewModel.new,
           ),
+          localeViewModelProvider.overrideWith(_FakeLocaleViewModel.new),
           homeFeedProvider.overrideWith((_) async => sampleFeed),
         ],
         child: const CinematexApp(locale: Locale('fr')),

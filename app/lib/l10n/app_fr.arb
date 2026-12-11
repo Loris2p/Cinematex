@@ -128,5 +128,49 @@
         "type": "String"
       }
     }
-  }
+  },
+  "requestNewTitle": "Demander un programme",
+  "requestSearchHint": "Rechercher un titre sur TMDB ou saisir un nom...",
+  "requestSearchButton": "Rechercher",
+  "requestSubmitManualButton": "Demander « {title} »",
+  "@requestSubmitManualButton": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "requestButton": "Demander",
+  "requestSubmittedSnack": "Demande envoyée pour « {title} ».",
+  "@requestSubmittedSnack": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "requestTmdbNotConfigured": "Recherche TMDB non configurée — utilisez la saisie libre ci-dessous.",
+  "requestHistoryTitle": "Mes demandes",
+  "noRequestsTitle": "Aucune demande en cours",
+  "noRequestsSubtitle": "Recherchez un film ou une série ci-dessus pour soumettre une demande.",
+  "statusPending": "En attente",
+  "statusApproved": "Approuvée",
+  "statusInProgress": "En préparation",
+  "statusAvailable": "Disponible",
+  "statusRejected": "Refusée",
+  "openMediaButton": "Voir la fiche",
+  "languageSectionTitle": "Langue de l'interface",
+  "languageSystem": "Système",
+  "languageFrench": "Français",
+  "languageEnglish": "English",
+  "ftpSectionTitle": "Serveur FTP local (LAN)",
+  "ftpAnonymousHint": "Connexion anonyme en réseau local uniquement (sans accès distant).",
+  "ftpHostLabel": "Hôte / IP Freebox",
+  "ftpPortLabel": "Port FTP",
+  "ftpPrefixLabel": "Préfixe de chemin (optionnel)",
+  "saveButton": "Enregistrer",
+  "ftpSavedSnack": "Configuration FTP enregistrée.",
+  "creditsSectionTitle": "Crédits & Licence",
+  "creditsTmdbAttribution": "Powered by TMDB — Ce produit utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB.",
+  "creditsLicense": "Licence Apache-2.0 — Copyright 2026 Loris2p"
 }

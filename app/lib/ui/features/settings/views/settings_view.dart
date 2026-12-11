@@ -1,21 +1,74 @@
 import 'dart:async';
 
+import 'package:cinematex_core/cinematex_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../data/services/playback_preferences.dart';
 import '../../../../l10n/generated/app_localizations.dart';
 import '../../../core/theme/app_theme_preset.dart';
+import '../../../core/theme/locale_view_model.dart';
 import '../../../core/theme/theme_view_model.dart';
 import '../../auth/view_models/auth_view_model.dart';
 import '../../profiles/view_models/profiles_view_model.dart';
 
-/// Settings screen (profile switch, 5 visual themes & sign-out;
-/// language, FTP, HDR & credits expanded in Phase 6).
-class SettingsView extends ConsumerWidget {
+/// Complete Settings screen: active profile, 5 visual themes, FR/EN language,
+/// HDR/SDR mode, local Freebox FTP config, sign-out and TMDB/Apache-2.0 credits.
+class SettingsView extends ConsumerStatefulWidget {
   const SettingsView({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SettingsView> createState() => _SettingsViewState();
+}
+
+class _SettingsViewState extends ConsumerState<SettingsView> {
+  final _hostController = TextEditingController();
+  final _portController = TextEditingController();
+  final _prefixController = TextEditingController();
+  bool _ftpInitialized = false;
+
+  @override
+  void dispose() {
+    _hostController.dispose();
+    _portController.dispose();
+    _prefixController.dispose();
+    super.dispose();
+  }
+
+  void _syncFtpControllers(FtpConfig config) {
+    if (_ftpInitialized) return;
+    _ftpInitialized = true;
+    _hostController.text = config.host;
+    _portController.text = config.port.toString();
+    _prefixController.text = config.pathPrefix;
+  }
+
+  Future<void> _saveFtpConfig() async {
+    final l10n = AppLocalizations.of(context);
+    final host = _hostController.text.trim().isEmpty
+        ? FtpConfig.defaultHost
+        : _hostController.text.trim();
+    final port =
+        int.tryParse(_portController.text.trim()) ?? FtpConfig.defaultPort;
+    final prefix = _prefixController.text.trim();
+
+    await ref
+        .read(ftpConfigViewModelProvider.notifier)
+        .updateConfig(FtpConfig(host: host, port: port, pathPrefix: prefix));
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(l10n.ftpSavedSnack),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final activeProfile = ref
@@ -25,6 +78,14 @@ class SettingsView extends ConsumerWidget {
     final activePreset =
         ref.watch(themePresetViewModelProvider).asData?.value ??
         AppThemePreset.netflix;
+    final activeLocale = ref.watch(localeViewModelProvider).asData?.value;
+    final activeHdrMode =
+        ref.watch(hdrModeViewModelProvider).asData?.value ??
+        HdrDisplayMode.auto;
+    final ftpConfig = ref.watch(ftpConfigViewModelProvider).asData?.value;
+    if (ftpConfig != null) {
+      _syncFtpControllers(ftpConfig);
+    }
 
     return ListView(
       padding: const EdgeInsets.all(24),
@@ -37,62 +98,241 @@ class SettingsView extends ConsumerWidget {
         ),
         const SizedBox(height: 20),
         if (activeProfile != null)
-          ListTile(
-            leading: const Icon(Icons.person_outline_rounded),
-            title: Text(l10n.activeProfileLabel(activeProfile.name)),
-            subtitle: activeProfile.isKid ? Text(l10n.kidBadge) : null,
-            trailing: FilledButton.tonal(
-              onPressed: () {
-                unawaited(
-                  ref
-                      .read(activeProfileViewModelProvider.notifier)
-                      .clearProfile(),
-                );
-              },
-              child: Text(l10n.switchProfile),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.person_outline_rounded),
+              title: Text(l10n.activeProfileLabel(activeProfile.name)),
+              subtitle: activeProfile.isKid ? Text(l10n.kidBadge) : null,
+              trailing: FilledButton.tonal(
+                onPressed: () {
+                  unawaited(
+                    ref
+                        .read(activeProfileViewModelProvider.notifier)
+                        .clearProfile(),
+                  );
+                },
+                child: Text(l10n.switchProfile),
+              ),
             ),
           ),
-        const Divider(),
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                l10n.themeSectionTitle,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
+        const SizedBox(height: 16),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.themeSectionTitle,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: [
-                  for (final preset in AppThemePreset.values)
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    for (final preset in AppThemePreset.values)
+                      ChoiceChip(
+                        label: Text(_presetLabel(preset, l10n)),
+                        selected: preset == activePreset,
+                        onSelected: (_) {
+                          unawaited(
+                            ref
+                                .read(themePresetViewModelProvider.notifier)
+                                .setPreset(preset),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+                const Divider(height: 28),
+                Text(
+                  l10n.languageSectionTitle,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
                     ChoiceChip(
-                      label: Text(_presetLabel(preset, l10n)),
-                      selected: preset == activePreset,
+                      label: Text(l10n.languageSystem),
+                      selected: activeLocale == null,
                       onSelected: (_) {
                         unawaited(
                           ref
-                              .read(themePresetViewModelProvider.notifier)
-                              .setPreset(preset),
+                              .read(localeViewModelProvider.notifier)
+                              .setLocale(null),
                         );
                       },
                     ),
-                ],
-              ),
-            ],
+                    ChoiceChip(
+                      label: Text(l10n.languageFrench),
+                      selected: activeLocale?.languageCode == 'fr',
+                      onSelected: (_) {
+                        unawaited(
+                          ref
+                              .read(localeViewModelProvider.notifier)
+                              .setLocale(const Locale('fr')),
+                        );
+                      },
+                    ),
+                    ChoiceChip(
+                      label: Text(l10n.languageEnglish),
+                      selected: activeLocale?.languageCode == 'en',
+                      onSelected: (_) {
+                        unawaited(
+                          ref
+                              .read(localeViewModelProvider.notifier)
+                              .setLocale(const Locale('en')),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+                const Divider(height: 28),
+                Text(
+                  l10n.hdrModeTitle,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    for (final mode in HdrDisplayMode.values)
+                      ChoiceChip(
+                        label: Text(_hdrLabel(mode, l10n)),
+                        selected: mode == activeHdrMode,
+                        onSelected: (_) {
+                          unawaited(
+                            ref
+                                .read(hdrModeViewModelProvider.notifier)
+                                .setMode(mode),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
-        const Divider(),
-        ListTile(
-          leading: const Icon(Icons.logout_rounded),
-          title: Text(l10n.signOutButton),
-          onTap: () {
-            unawaited(ref.read(authViewModelProvider.notifier).signOut());
-          },
+        const SizedBox(height: 16),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.ftpSectionTitle,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  l10n.ftpAnonymousHint,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    SizedBox(
+                      width: 260,
+                      child: TextField(
+                        controller: _hostController,
+                        decoration: InputDecoration(
+                          labelText: l10n.ftpHostLabel,
+                          border: const OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 110,
+                      child: TextField(
+                        controller: _portController,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: l10n.ftpPortLabel,
+                          border: const OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 240,
+                      child: TextField(
+                        controller: _prefixController,
+                        decoration: InputDecoration(
+                          labelText: l10n.ftpPrefixLabel,
+                          border: const OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                FilledButton.tonalIcon(
+                  onPressed: () => unawaited(_saveFtpConfig()),
+                  icon: const Icon(Icons.save_outlined),
+                  label: Text(l10n.saveButton),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.logout_rounded),
+            title: Text(l10n.signOutButton),
+            onTap: () {
+              unawaited(ref.read(authViewModelProvider.notifier).signOut());
+            },
+          ),
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.creditsSectionTitle,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  l10n.creditsTmdbAttribution,
+                  style: theme.textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  l10n.creditsLicense,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ],
     );
@@ -105,6 +345,14 @@ class SettingsView extends ConsumerWidget {
       AppThemePreset.plex => l10n.themePresetPlex,
       AppThemePreset.mubi => l10n.themePresetMubi,
       AppThemePreset.googleTv => l10n.themePresetGoogleTv,
+    };
+  }
+
+  static String _hdrLabel(HdrDisplayMode mode, AppLocalizations l10n) {
+    return switch (mode) {
+      HdrDisplayMode.auto => l10n.hdrModeAuto,
+      HdrDisplayMode.forceSdr => l10n.hdrModeForceSdr,
+      HdrDisplayMode.hdr => l10n.hdrModeHdr,
     };
   }
 }
