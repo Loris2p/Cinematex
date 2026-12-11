@@ -7,7 +7,7 @@ info:
 
     Architecture et séparation stricte **Admin / Lecteur** :
     - **`cli/` (Rust — Admin)** : consomme Freebox OS v16, TMDB v3, Firebase Auth et Cloud Firestore REST.
-    - **`app/` (Flutter / Dart — Lecteur)** : ne parle **jamais** à Freebox OS ni à TMDB ; consomme uniquement Firebase Auth, Cloud Firestore REST (selon `firestore.rules`) et le flux FTP local de la Freebox.
+    - **`app/` (Flutter / Dart — Lecteur)** : ne parle **jamais** à Freebox OS ; consomme uniquement Firebase Auth, Cloud Firestore REST (selon `firestore.rules`), TMDB v3 (`/search/movie`, `/search/tv` pour la recherche de demandes) et le flux FTP local de la Freebox.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -22,7 +22,7 @@ servers:
   - url: https://firestore.googleapis.com
     description: Cloud Firestore REST v1 (Admin CLI & App Lecteur)
   - url: https://api.themoviedb.org/3
-    description: TMDB API v3 (Admin CLI uniquement)
+    description: TMDB API v3 (Admin CLI + recherche `/search/movie` et `/search/tv` depuis l'app pour les demandes)
 
 tags:
   - name: Freebox OS v16
@@ -32,7 +32,7 @@ tags:
   - name: Firestore REST
     description: Collections partagées (`profiles`, `media`, `episodes`, `progress`, `requests`) et écritures atomiques.
   - name: TMDB v3
-    description: Recherche et détails de films/séries sur TMDB v3 (Admin CLI uniquement).
+    description: Recherche et détails de films/séries sur TMDB v3 (`/search/movie` et `/search/tv` également utilisés par l'app pour les demandes).
 
 paths:
   /api_version:
@@ -551,7 +551,7 @@ paths:
       tags:
         - TMDB v3
       summary: Rechercher un film sur TMDB
-      description: Recherche un film par titre et éventuellement année de sortie (`Admin CLI uniquement`).
+      description: Recherche un film par titre et éventuellement année de sortie (`Admin CLI` et `App Lecteur` pour les demandes).
       operationId: tmdbSearchMovie
       servers:
         - url: https://api.themoviedb.org/3
@@ -602,7 +602,7 @@ paths:
       tags:
         - TMDB v3
       summary: Rechercher une série sur TMDB
-      description: Recherche une série par titre et éventuellement année de première diffusion (`Admin CLI uniquement`).
+      description: Recherche une série par titre et éventuellement année de première diffusion (`Admin CLI` et `App Lecteur` pour les demandes).
       operationId: tmdbSearchTv
       servers:
         - url: https://api.themoviedb.org/3

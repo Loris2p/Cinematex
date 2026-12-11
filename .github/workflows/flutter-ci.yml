@@ -1,0 +1,79 @@
+name: Flutter App CI
+
+on:
+  push:
+    paths:
+      - "app/**"
+      - ".github/workflows/flutter-ci.yml"
+  pull_request:
+    paths:
+      - "app/**"
+      - ".github/workflows/flutter-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  cinematex-core:
+    name: Core Package (Format, Analyze & Tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install workspace dependencies
+        run: flutter pub get
+
+      - name: Check formatting (cinematex_core)
+        working-directory: app/packages/cinematex_core
+        run: dart format --output=none --set-exit-if-changed .
+
+      - name: Analyze (cinematex_core)
+        working-directory: app/packages/cinematex_core
+        run: dart analyze --fatal-infos
+
+      - name: Run unit tests (cinematex_core)
+        working-directory: app/packages/cinematex_core
+        run: dart test
+
+  flutter-app:
+    name: Flutter App (l10n, Format, Analyze & Tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Check formatting (app)
+        run: dart format --output=none --set-exit-if-changed lib test
+
+      - name: Generate localizations
+        run: flutter gen-l10n
+
+      - name: Analyze (app)
+        run: flutter analyze --fatal-infos
+
+      - name: Run widget & unit tests (app)
+        run: flutter test
