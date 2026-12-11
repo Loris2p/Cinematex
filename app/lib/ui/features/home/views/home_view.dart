@@ -1,0 +1,590 @@
+import 'dart:async';
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cinematex_core/cinematex_core.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../../domain/use_cases/home_feed_use_case.dart';
+import '../../../../l10n/generated/app_localizations.dart';
+import '../../../core/theme/app_theme_preset.dart';
+import '../../../core/theme/theme_view_model.dart';
+import '../../../core/widgets/error_view.dart';
+import '../../../core/widgets/media_poster_card.dart';
+import '../view_models/home_view_model.dart';
+
+/// Main catalog screen with Hero Banner, Continue Watching, Movies, Series,
+/// instant local search and live 5-theme preset switcher.
+class HomeView extends ConsumerStatefulWidget {
+  const HomeView({super.key});
+
+  @override
+  ConsumerState<HomeView> createState() => _HomeViewState();
+}
+
+class _HomeViewState extends ConsumerState<HomeView> {
+  final _searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _openMedia(Media media) {
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(l10n.detailComingSoon(media.title)),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final feedAsync = ref.watch(homeFeedProvider);
+    final searchQuery = ref.watch(homeSearchQueryProvider);
+    final activePreset =
+        ref.watch(themePresetViewModelProvider).asData?.value ??
+        AppThemePreset.netflix;
+
+    return Column(
+      children: [
+        _HomeTopBar(
+          searchController: _searchController,
+          searchQuery: searchQuery,
+          activePreset: activePreset,
+          onSearchChanged: (value) {
+            ref.read(homeSearchQueryProvider.notifier).setQuery(value);
+          },
+          onClearSearch: () {
+            _searchController.clear();
+            ref.read(homeSearchQueryProvider.notifier).clear();
+          },
+          onSelectTheme: (preset) {
+            unawaited(
+              ref.read(themePresetViewModelProvider.notifier).setPreset(preset),
+            );
+          },
+          onRefresh: () => ref.invalidate(homeFeedProvider),
+        ),
+        Expanded(
+          child: feedAsync.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (error, _) => ErrorView(
+              message: l10n.genericError(error.toString()),
+              onRetry: () => ref.invalidate(homeFeedProvider),
+            ),
+            data: (feed) {
+              if (feed.isEmpty) {
+                return _EmptyState(
+                  icon: Icons.movie_creation_outlined,
+                  title: l10n.emptyCatalogTitle,
+                  subtitle: l10n.emptyCatalogSubtitle,
+                  onRefresh: () => ref.invalidate(homeFeedProvider),
+                );
+              }
+
+              if (searchQuery.trim().isNotEmpty) {
+                final results = feed.search(searchQuery);
+                if (results.isEmpty) {
+                  return _EmptyState(
+                    icon: Icons.search_off_rounded,
+                    title: l10n.emptySearchTitle,
+                    subtitle: l10n.emptySearchSubtitle,
+                  );
+                }
+                return _SearchResultsGrid(
+                  results: results,
+                  progressByMediaId: feed.progressByMediaId,
+                  onTapMedia: _openMedia,
+                );
+              }
+
+              return _CatalogScrollView(feed: feed, onTapMedia: _openMedia);
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _HomeTopBar extends StatelessWidget {
+  const _HomeTopBar({
+    required this.searchController,
+    required this.searchQuery,
+    required this.activePreset,
+    required this.onSearchChanged,
+    required this.onClearSearch,
+    required this.onSelectTheme,
+    required this.onRefresh,
+  });
+
+  final TextEditingController searchController;
+  final String searchQuery;
+  final AppThemePreset activePreset;
+  final ValueChanged<String> onSearchChanged;
+  final VoidCallback onClearSearch;
+  final ValueChanged<AppThemePreset> onSelectTheme;
+  final VoidCallback onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: TextField(
+                controller: searchController,
+                onChanged: onSearchChanged,
+                decoration: InputDecoration(
+                  hintText: l10n.searchHint,
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: searchQuery.isNotEmpty
+                      ? IconButton(
+                          onPressed: onClearSearch,
+                          icon: const Icon(Icons.close_rounded),
+                        )
+                      : null,
+                  isDense: true,
+                  filled: true,
+                  fillColor: theme.colorScheme.surfaceContainerHigh,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          PopupMenuButton<AppThemePreset>(
+            tooltip: l10n.themeSectionTitle,
+            initialValue: activePreset,
+            onSelected: onSelectTheme,
+            itemBuilder: (context) => [
+              for (final preset in AppThemePreset.values)
+                CheckedPopupMenuItem<AppThemePreset>(
+                  value: preset,
+                  checked: preset == activePreset,
+                  child: Text(_presetLabel(preset, l10n)),
+                ),
+            ],
+            child: Chip(
+              avatar: Icon(
+                Icons.palette_outlined,
+                size: 18,
+                color: theme.colorScheme.primary,
+              ),
+              label: Text(_presetLabel(activePreset, l10n)),
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton(
+            tooltip: l10n.refresh,
+            onPressed: onRefresh,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _presetLabel(AppThemePreset preset, AppLocalizations l10n) {
+    return switch (preset) {
+      AppThemePreset.infuse => l10n.themePresetInfuse,
+      AppThemePreset.netflix => l10n.themePresetNetflix,
+      AppThemePreset.plex => l10n.themePresetPlex,
+      AppThemePreset.mubi => l10n.themePresetMubi,
+      AppThemePreset.googleTv => l10n.themePresetGoogleTv,
+    };
+  }
+}
+
+class _CatalogScrollView extends StatelessWidget {
+  const _CatalogScrollView({required this.feed, required this.onTapMedia});
+
+  final HomeFeed feed;
+  final ValueChanged<Media> onTapMedia;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final featured = feed.featured;
+
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 32),
+      children: [
+        if (featured != null)
+          _HeroBanner(
+            media: featured,
+            progress: featured.id != null
+                ? feed.progressByMediaId[featured.id!]
+                : null,
+            onOpen: () => onTapMedia(featured),
+          ),
+        if (feed.continueWatching.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          _MediaCarouselSection(
+            title: l10n.sectionContinueWatching,
+            items: feed.continueWatching.map((e) => e.media).toList(),
+            progressByMediaId: feed.progressByMediaId,
+            onTapMedia: onTapMedia,
+          ),
+        ],
+        if (feed.movies.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          _MediaCarouselSection(
+            title: l10n.sectionMovies,
+            items: feed.movies,
+            progressByMediaId: feed.progressByMediaId,
+            onTapMedia: onTapMedia,
+          ),
+        ],
+        if (feed.series.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          _MediaCarouselSection(
+            title: l10n.sectionSeries,
+            items: feed.series,
+            progressByMediaId: feed.progressByMediaId,
+            onTapMedia: onTapMedia,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _HeroBanner extends StatelessWidget {
+  const _HeroBanner({
+    required this.media,
+    required this.progress,
+    required this.onOpen,
+  });
+
+  final Media media;
+  final Progress? progress;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final tokens = CinematexThemeTokens.of(context);
+    final hasBackdrop =
+        media.backdropUrl.startsWith('http://') ||
+        media.backdropUrl.startsWith('https://');
+    final canResume =
+        progress != null && !progress!.completed && progress!.positionSec > 0;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        child: SizedBox(
+          height: 320,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (hasBackdrop)
+                CachedNetworkImage(
+                  imageUrl: media.backdropUrl,
+                  fit: BoxFit.cover,
+                  placeholder: (_, _) =>
+                      Container(color: theme.colorScheme.surfaceContainerHigh),
+                  errorWidget: (_, _, _) =>
+                      Container(color: theme.colorScheme.surfaceContainerHigh),
+                )
+              else
+                Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        theme.colorScheme.primary.withValues(alpha: 0.25),
+                        theme.colorScheme.surfaceContainerHigh,
+                      ],
+                    ),
+                  ),
+                ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.transparent,
+                      tokens.heroScrimBottom.withValues(alpha: 0.55),
+                      tokens.heroScrimBottom,
+                    ],
+                    stops: const [0.0, 0.55, 1.0],
+                  ),
+                ),
+              ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    colors: [
+                      tokens.heroScrimBottom.withValues(alpha: 0.85),
+                      Colors.transparent,
+                    ],
+                    stops: const [0.0, 0.65],
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 24,
+                right: 24,
+                bottom: 24,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: tokens.glassSurface,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          media.type == MediaType.movie
+                              ? l10n.mediaTypeMovie
+                              : l10n.mediaTypeSeries,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        media.title,
+                        style: theme.textTheme.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (media.overview.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          media.overview,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurface.withValues(
+                              alpha: 0.85,
+                            ),
+                          ),
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 8,
+                        children: [
+                          FilledButton.icon(
+                            onPressed: onOpen,
+                            icon: const Icon(Icons.play_arrow_rounded),
+                            label: Text(
+                              canResume ? l10n.resumeButton : l10n.playButton,
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: onOpen,
+                            icon: const Icon(Icons.info_outline_rounded),
+                            label: Text(l10n.detailsButton),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MediaCarouselSection extends StatelessWidget {
+  const _MediaCarouselSection({
+    required this.title,
+    required this.items,
+    required this.progressByMediaId,
+    required this.onTapMedia,
+  });
+
+  final String title;
+  final List<Media> items;
+  final Map<String, Progress> progressByMediaId;
+  final ValueChanged<Media> onTapMedia;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Text(
+            title,
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 290,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+            itemCount: items.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 16),
+            itemBuilder: (context, index) {
+              final media = items[index];
+              final progress = media.id != null
+                  ? progressByMediaId[media.id!]
+                  : null;
+              return MediaPosterCard(
+                media: media,
+                progress: progress,
+                onTap: () => onTapMedia(media),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SearchResultsGrid extends StatelessWidget {
+  const _SearchResultsGrid({
+    required this.results,
+    required this.progressByMediaId,
+    required this.onTapMedia,
+  });
+
+  final List<Media> results;
+  final Map<String, Progress> progressByMediaId;
+  final ValueChanged<Media> onTapMedia;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+          sliver: SliverToBoxAdapter(
+            child: Text(
+              l10n.sectionSearchResults(results.length),
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+          sliver: SliverGrid(
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 190,
+              mainAxisSpacing: 16,
+              crossAxisSpacing: 16,
+              childAspectRatio: 0.57,
+            ),
+            delegate: SliverChildBuilderDelegate((context, index) {
+              final media = results[index];
+              final progress = media.id != null
+                  ? progressByMediaId[media.id!]
+                  : null;
+              return MediaPosterCard(
+                media: media,
+                progress: progress,
+                width: double.infinity,
+                onTap: () => onTapMedia(media),
+              );
+            }, childCount: results.length),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.onRefresh,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback? onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 52, color: theme.colorScheme.onSurfaceVariant),
+            const SizedBox(height: 14),
+            Text(title, style: theme.textTheme.titleLarge),
+            const SizedBox(height: 8),
+            Text(
+              subtitle,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            if (onRefresh != null) ...[
+              const SizedBox(height: 16),
+              FilledButton.tonalIcon(
+                onPressed: onRefresh,
+                icon: const Icon(Icons.refresh_rounded),
+                label: Text(l10n.refresh),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

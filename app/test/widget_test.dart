@@ -1,0 +1,213 @@
+import 'package:cinematex_app/app.dart';
+import 'package:cinematex_app/domain/use_cases/home_feed_use_case.dart';
+import 'package:cinematex_app/ui/core/theme/app_theme_preset.dart';
+import 'package:cinematex_app/ui/core/theme/theme_view_model.dart';
+import 'package:cinematex_app/ui/core/widgets/adaptive_scaffold.dart';
+import 'package:cinematex_app/ui/features/auth/view_models/auth_view_model.dart';
+import 'package:cinematex_app/ui/features/home/view_models/home_view_model.dart';
+import 'package:cinematex_app/ui/features/profiles/view_models/profiles_view_model.dart';
+import 'package:cinematex_core/cinematex_core.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+class _FakeAuthViewModel extends AuthViewModel {
+  _FakeAuthViewModel(this._initialStatus);
+
+  final AuthStatus _initialStatus;
+
+  @override
+  Future<AuthStatus> build() async => _initialStatus;
+
+  @override
+  Future<void> signIn({required String email, required String password}) async {
+    state = const AsyncData(AuthStatus.authenticated);
+  }
+
+  @override
+  Future<void> signOut() async {
+    state = const AsyncData(AuthStatus.unauthenticated);
+  }
+}
+
+class _FakeActiveProfileViewModel extends ActiveProfileViewModel {
+  _FakeActiveProfileViewModel([this._initialProfile]);
+
+  final Profile? _initialProfile;
+
+  @override
+  Future<Profile?> build() async => _initialProfile;
+
+  @override
+  Future<void> selectProfile(Profile profile) async {
+    state = AsyncData(profile);
+  }
+
+  @override
+  Future<void> clearProfile() async {
+    state = const AsyncData(null);
+  }
+}
+
+class _FakeThemePresetViewModel extends ThemePresetViewModel {
+  @override
+  Future<AppThemePreset> build() async => AppThemePreset.netflix;
+
+  @override
+  Future<void> setPreset(AppThemePreset preset) async {
+    state = AsyncData(preset);
+  }
+}
+
+void main() {
+  testWidgets('unauthenticated user sees LoginView in French and English', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authViewModelProvider.overrideWith(
+            () => _FakeAuthViewModel(AuthStatus.unauthenticated),
+          ),
+          activeProfileViewModelProvider.overrideWith(
+            _FakeActiveProfileViewModel.new,
+          ),
+          themePresetViewModelProvider.overrideWith(
+            _FakeThemePresetViewModel.new,
+          ),
+        ],
+        child: const CinematexApp(locale: Locale('fr')),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Connexion Famille'), findsOneWidget);
+    expect(find.text('Se connecter'), findsOneWidget);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authViewModelProvider.overrideWith(
+            () => _FakeAuthViewModel(AuthStatus.unauthenticated),
+          ),
+          activeProfileViewModelProvider.overrideWith(
+            _FakeActiveProfileViewModel.new,
+          ),
+          themePresetViewModelProvider.overrideWith(
+            _FakeThemePresetViewModel.new,
+          ),
+        ],
+        child: const CinematexApp(locale: Locale('en')),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Family Sign In'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
+  });
+
+  testWidgets('authenticated user picks a profile and views Home catalog', (
+    tester,
+  ) async {
+    const sampleProfiles = [
+      Profile(id: 'p1', name: 'Loris', avatarUrl: '', isKid: false),
+      Profile(id: 'p2', name: 'Léo', avatarUrl: '', isKid: true),
+    ];
+    final sampleMovie = Media(
+      id: 'm1',
+      type: MediaType.movie,
+      title: 'Inception',
+      overview: 'Dream heist',
+      posterUrl: '',
+      backdropUrl: '',
+      allowedProfiles: ['p1'],
+      filePath: '/Disque dur/Films/Inception.mkv',
+    );
+    final sampleFeed = HomeFeed(
+      featured: sampleMovie,
+      continueWatching: const [],
+      movies: [sampleMovie],
+      series: const [],
+      progressByMediaId: const {},
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authViewModelProvider.overrideWith(
+            () => _FakeAuthViewModel(AuthStatus.authenticated),
+          ),
+          profilesProvider.overrideWith((_) async => sampleProfiles),
+          activeProfileViewModelProvider.overrideWith(
+            _FakeActiveProfileViewModel.new,
+          ),
+          themePresetViewModelProvider.overrideWith(
+            _FakeThemePresetViewModel.new,
+          ),
+          homeFeedProvider.overrideWith((_) async => sampleFeed),
+        ],
+        child: const CinematexApp(locale: Locale('fr')),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Qui regarde ?'), findsOneWidget);
+    expect(find.text('Loris'), findsOneWidget);
+    expect(find.text('Léo'), findsOneWidget);
+    expect(find.text('Enfant'), findsOneWidget);
+
+    await tester.tap(find.text('Loris'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Films'), findsOneWidget);
+    expect(find.text('Inception'), findsWidgets);
+  });
+
+  testWidgets(
+    'AdaptiveScaffold switches between NavigationBar and NavigationRail',
+    (tester) async {
+      const destinations = [
+        AdaptiveDestination(
+          label: 'Accueil',
+          icon: Icons.home_outlined,
+          selectedIcon: Icons.home,
+        ),
+        AdaptiveDestination(
+          label: 'Paramètres',
+          icon: Icons.settings_outlined,
+          selectedIcon: Icons.settings,
+        ),
+      ];
+
+      await tester.binding.setSurfaceSize(const Size(480, 800));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AdaptiveScaffold(
+            selectedIndex: 0,
+            onDestinationSelected: (_) {},
+            destinations: destinations,
+            body: const SizedBox.shrink(),
+          ),
+        ),
+      );
+      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.byType(NavigationRail), findsNothing);
+
+      await tester.binding.setSurfaceSize(const Size(1024, 800));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AdaptiveScaffold(
+            selectedIndex: 0,
+            onDestinationSelected: (_) {},
+            destinations: destinations,
+            body: const SizedBox.shrink(),
+          ),
+        ),
+      );
+      expect(find.byType(NavigationRail), findsOneWidget);
+      expect(find.byType(NavigationBar), findsNothing);
+
+      await tester.binding.setSurfaceSize(null);
+    },
+  );
+}

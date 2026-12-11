@@ -1,0 +1,205 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../l10n/generated/app_localizations.dart';
+import '../ui/core/widgets/adaptive_scaffold.dart';
+import '../ui/features/auth/view_models/auth_view_model.dart';
+import '../ui/features/auth/views/login_view.dart';
+import '../ui/features/home/views/home_view.dart';
+import '../ui/features/profiles/view_models/profiles_view_model.dart';
+import '../ui/features/profiles/views/profile_picker_view.dart';
+import '../ui/features/requests/views/requests_view.dart';
+import '../ui/features/settings/views/settings_view.dart';
+
+/// Named route paths for Cinematex.
+final class AppRoutes {
+  const AppRoutes._();
+
+  static const String splash = '/splash';
+  static const String login = '/login';
+  static const String profiles = '/profiles';
+  static const String home = '/home';
+  static const String requests = '/requests';
+  static const String settings = '/settings';
+}
+
+final _routerRefreshProvider = Provider<ChangeNotifier>((ref) {
+  final notifier = _RouterRefreshNotifier();
+  ref.listen(authViewModelProvider, (_, _) => notifier.refresh());
+  ref.listen(activeProfileViewModelProvider, (_, _) => notifier.refresh());
+  ref.onDispose(notifier.dispose);
+  return notifier;
+});
+
+class _RouterRefreshNotifier extends ChangeNotifier {
+  void refresh() => notifyListeners();
+}
+
+/// Application [GoRouter] with automatic Auth and Active Profile guards.
+final appRouterProvider = Provider<GoRouter>((ref) {
+  final refreshListenable = ref.watch(_routerRefreshProvider);
+
+  final router = GoRouter(
+    initialLocation: AppRoutes.splash,
+    refreshListenable: refreshListenable,
+    redirect: (context, state) {
+      final location = state.matchedLocation;
+      final authState = ref.read(authViewModelProvider);
+
+      if (authState.isLoading) {
+        return location == AppRoutes.splash ? null : AppRoutes.splash;
+      }
+
+      final isAuthenticated =
+          authState.asData?.value == AuthStatus.authenticated;
+      if (!isAuthenticated) {
+        return location == AppRoutes.login ? null : AppRoutes.login;
+      }
+
+      final profileState = ref.read(activeProfileViewModelProvider);
+      if (profileState.isLoading) {
+        return location == AppRoutes.splash ? null : AppRoutes.splash;
+      }
+
+      final hasProfile = profileState.asData?.value != null;
+      if (!hasProfile) {
+        return location == AppRoutes.profiles ? null : AppRoutes.profiles;
+      }
+
+      if (location == AppRoutes.splash ||
+          location == AppRoutes.login ||
+          location == AppRoutes.profiles) {
+        return AppRoutes.home;
+      }
+      return null;
+    },
+    routes: [
+      GoRoute(
+        path: AppRoutes.splash,
+        builder: (context, state) => const _SplashView(),
+      ),
+      GoRoute(
+        path: AppRoutes.login,
+        builder: (context, state) => const LoginView(),
+      ),
+      GoRoute(
+        path: AppRoutes.profiles,
+        builder: (context, state) => const ProfilePickerView(),
+      ),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) {
+          return _AppShell(navigationShell: navigationShell);
+        },
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.home,
+                builder: (context, state) => const HomeView(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.requests,
+                builder: (context, state) => const RequestsView(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.settings,
+                builder: (context, state) => const SettingsView(),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ],
+  );
+
+  ref.onDispose(router.dispose);
+  return router;
+});
+
+class _SplashView extends StatelessWidget {
+  const _SplashView();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return Scaffold(
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.movie_filter_rounded,
+              size: 64,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              l10n.appTitle,
+              style: theme.textTheme.headlineMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 20),
+            const CircularProgressIndicator(),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AppShell extends StatelessWidget {
+  const _AppShell({required this.navigationShell});
+
+  final StatefulNavigationShell navigationShell;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return AdaptiveScaffold(
+      selectedIndex: navigationShell.currentIndex,
+      onDestinationSelected: (index) {
+        navigationShell.goBranch(
+          index,
+          initialLocation: index == navigationShell.currentIndex,
+        );
+      },
+      leading: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Icon(
+          Icons.movie_filter_rounded,
+          color: Theme.of(context).colorScheme.primary,
+          size: 32,
+        ),
+      ),
+      destinations: [
+        AdaptiveDestination(
+          label: l10n.navHome,
+          icon: Icons.home_outlined,
+          selectedIcon: Icons.home_rounded,
+        ),
+        AdaptiveDestination(
+          label: l10n.navRequests,
+          icon: Icons.add_to_queue_outlined,
+          selectedIcon: Icons.add_to_queue_rounded,
+        ),
+        AdaptiveDestination(
+          label: l10n.navSettings,
+          icon: Icons.settings_outlined,
+          selectedIcon: Icons.settings_rounded,
+        ),
+      ],
+      body: navigationShell,
+    );
+  }
+}

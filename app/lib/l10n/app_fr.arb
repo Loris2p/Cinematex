@@ -1,0 +1,81 @@
+{
+  "@@locale": "fr",
+  "appTitle": "Cinematex",
+  "splashSubtitle": "Votre cinéma personnel sur réseau local",
+  "envConfigMissing": "Configuration Firebase manquante. Lancez l'application avec --dart-define-from-file=../.env",
+  "envConfigReady": "Environnement configuré",
+  "loading": "Chargement...",
+  "retry": "Réessayer",
+  "cancel": "Annuler",
+  "refresh": "Actualiser",
+  "signInTitle": "Connexion Famille",
+  "signInSubtitle": "Connectez-vous avec le compte Client Firebase de la maison.",
+  "emailLabel": "Adresse e-mail",
+  "passwordLabel": "Mot de passe",
+  "signInButton": "Se connecter",
+  "signOutButton": "Se déconnecter",
+  "emailRequiredError": "Veuillez saisir votre adresse e-mail.",
+  "passwordRequiredError": "Veuillez saisir votre mot de passe.",
+  "invalidCredentialsError": "E-mail ou mot de passe incorrect.",
+  "networkError": "Impossible de joindre le serveur. Vérifiez votre connexion réseau.",
+  "genericError": "Une erreur est survenue : {details}",
+  "@genericError": {
+    "placeholders": {
+      "details": {
+        "type": "String"
+      }
+    }
+  },
+  "whoIsWatchingTitle": "Qui regarde ?",
+  "kidBadge": "Enfant",
+  "noProfilesTitle": "Aucun profil trouvé",
+  "noProfilesSubtitle": "Ajoutez un profil depuis le CLI d'administration Cinematex.",
+  "switchProfile": "Changer de profil",
+  "navHome": "Accueil",
+  "navRequests": "Demandes",
+  "navSettings": "Paramètres",
+  "activeProfileLabel": "Profil actif : {name}",
+  "@activeProfileLabel": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "requestsComingSoon": "Les demandes de programmes arrivent en Phase 6.",
+  "searchHint": "Rechercher un film ou une série...",
+  "sectionContinueWatching": "Reprendre la lecture",
+  "sectionMovies": "Films",
+  "sectionSeries": "Séries",
+  "sectionSearchResults": "Résultats ({count})",
+  "@sectionSearchResults": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "mediaTypeMovie": "Film",
+  "mediaTypeSeries": "Série",
+  "playButton": "Lire",
+  "resumeButton": "Reprendre",
+  "detailsButton": "Détails",
+  "emptyCatalogTitle": "Aucun programme autorisé",
+  "emptyCatalogSubtitle": "Aucun film ou série n'est encore attribué à ce profil.",
+  "emptySearchTitle": "Aucun résultat",
+  "emptySearchSubtitle": "Aucun programme ne correspond à votre recherche.",
+  "detailComingSoon": "Fiche détaillée disponible en Phase 4 ({title}).",
+  "@detailComingSoon": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "themeSectionTitle": "Style visuel",
+  "themePresetInfuse": "Infuse",
+  "themePresetNetflix": "Netflix",
+  "themePresetPlex": "Plex",
+  "themePresetMubi": "Mubi",
+  "themePresetGoogleTv": "Google TV"
+}
