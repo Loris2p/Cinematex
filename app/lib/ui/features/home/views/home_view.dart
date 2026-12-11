@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cinematex_core/cinematex_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../domain/use_cases/home_feed_use_case.dart';
 import '../../../../l10n/generated/app_localizations.dart';
+import '../../../../routing/app_router.dart';
 import '../../../core/theme/app_theme_preset.dart';
 import '../../../core/theme/theme_view_model.dart';
 import '../../../core/widgets/error_view.dart';
@@ -32,16 +34,9 @@ class _HomeViewState extends ConsumerState<HomeView> {
   }
 
   void _openMedia(Media media) {
-    final l10n = AppLocalizations.of(context);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(l10n.detailComingSoon(media.title)),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-        ),
-      );
+    final id = media.id;
+    if (id == null || id.isEmpty) return;
+    unawaited(context.push(AppRoutes.mediaDetailPath(id)));
   }
 
   @override

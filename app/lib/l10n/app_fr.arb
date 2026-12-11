@@ -77,5 +77,35 @@
   "themePresetNetflix": "Netflix",
   "themePresetPlex": "Plex",
   "themePresetMubi": "Mubi",
-  "themePresetGoogleTv": "Google TV"
+  "themePresetGoogleTv": "Google TV",
+  "resumeAtButton": "Reprendre à {time}",
+  "@resumeAtButton": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "playFromStartButton": "Recommencer",
+  "seasonLabel": "Saison {number}",
+  "@seasonLabel": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "specialsSeasonLabel": "Épisodes spéciaux",
+  "watchedBadge": "Vu",
+  "noEpisodesTitle": "Aucun épisode indexé",
+  "mediaNotFound": "Programme introuvable.",
+  "backButton": "Retour",
+  "playerComingSoon": "Lecteur vidéo disponible en Phase 5 ({title}).",
+  "@playerComingSoon": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  }
 }

@@ -49,5 +49,14 @@
   "themePresetNetflix": "Netflix",
   "themePresetPlex": "Plex",
   "themePresetMubi": "Mubi",
-  "themePresetGoogleTv": "Google TV"
+  "themePresetGoogleTv": "Google TV",
+  "resumeAtButton": "Resume at {time}",
+  "playFromStartButton": "Play from start",
+  "seasonLabel": "Season {number}",
+  "specialsSeasonLabel": "Specials",
+  "watchedBadge": "Watched",
+  "noEpisodesTitle": "No episodes indexed",
+  "mediaNotFound": "Programme not found.",
+  "backButton": "Back",
+  "playerComingSoon": "Video player coming in Phase 5 ({title})."
 }
