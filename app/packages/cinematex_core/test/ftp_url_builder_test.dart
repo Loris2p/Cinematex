@@ -3,19 +3,28 @@ import 'package:test/test.dart';
 
 void main() {
   group('FtpUrlBuilder', () {
-    test(
-      'encodes spaces, UTF-8 accents and special characters per segment',
-      () {
-        const builder = FtpUrlBuilder();
-        final url = builder.buildUrl(
-          '/Disque dur/Films/Été 2026 [1080p] #1 (100%).mkv',
-        );
-        expect(
-          url,
-          'ftp://mafreebox.freebox.fr/Disque%20dur/Films/%C3%89t%C3%A9%202026%20%5B1080p%5D%20%231%20(100%25).mkv',
-        );
-      },
-    );
+    test('preserves raw UTF-8 segments by default for libmpv/FFmpeg FTP', () {
+      const builder = FtpUrlBuilder();
+      final url = builder.buildUrl(
+        '/Freebox/Téléchargements/Été 2026 [1080p].mkv',
+      );
+      expect(
+        url,
+        'ftp://mafreebox.freebox.fr/Freebox/Téléchargements/Été 2026 [1080p].mkv',
+      );
+    });
+
+    test('supports optional RFC 3986 percent-encoding per segment', () {
+      const builder = FtpUrlBuilder();
+      final url = builder.buildUrl(
+        '/Disque dur/Films/Été 2026 [1080p] #1 (100%).mkv',
+        percentEncode: true,
+      );
+      expect(
+        url,
+        'ftp://mafreebox.freebox.fr/Disque%20dur/Films/%C3%89t%C3%A9%202026%20%5B1080p%5D%20%231%20(100%25).mkv',
+      );
+    });
 
     test('supports custom host, non-default port and path prefix', () {
       const builder = FtpUrlBuilder(

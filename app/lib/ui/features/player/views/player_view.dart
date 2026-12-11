@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cinematex_core/cinematex_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -64,7 +65,23 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
       episodes: _currentRequest.episodes,
     );
 
-    _player = mk.Player();
+    _player = mk.Player(
+      configuration: const mk.PlayerConfiguration(
+        logLevel: kDebugMode ? mk.MPVLogLevel.warn : mk.MPVLogLevel.error,
+        protocolWhitelist: [
+          'udp',
+          'rtp',
+          'tcp',
+          'tls',
+          'data',
+          'file',
+          'http',
+          'https',
+          'crypto',
+          'ftp',
+        ],
+      ),
+    );
     _videoController = VideoController(_player);
 
     _bindPlayerStreams();
@@ -155,6 +172,14 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
         }
       }),
     );
+
+    if (kDebugMode) {
+      _subscriptions.add(
+        _player.stream.log.listen((entry) {
+          debugPrint('[mpv ${entry.level}/${entry.prefix}] ${entry.text}');
+        }),
+      );
+    }
   }
 
   Future<void> _startPlayback(PlaybackRequest request) async {
@@ -177,6 +202,9 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
 
     final ftpBuilder = ref.read(ftpUrlBuilderProvider);
     final url = ftpBuilder.buildUrl(filePath);
+    // Prefix `ftp://` with `ffmpeg://` so media_kit's URIParser leaves raw UTF-8
+    // segments intact (required by FFmpeg's libavformat/ftp.c on Android & Windows).
+    final mediaUri = url.startsWith('ftp://') ? 'ffmpeg://$url' : url;
 
     _initialSeekDone = request.startPositionSec <= 0;
     _preferredTracksApplied = false;
@@ -188,7 +216,7 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
       });
     }
 
-    await _player.open(mk.Media(url));
+    await _player.open(mk.Media(mediaUri));
     _scheduleHideControls();
   }
 
@@ -196,6 +224,8 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
     final platform = _player.platform;
     if (platform is! mk.NativePlayer) return;
 
+    // Allow local Freebox `ftp://` URLs through libmpv's playlist loader (required on Android).
+    await platform.setProperty('load-unsafe-playlists', 'yes');
     // Generous cache / readahead for smooth local FTP streaming (incl. 4K HEVC).
     await platform.setProperty('cache', 'yes');
     await platform.setProperty('demuxer-max-bytes', '134217728');
@@ -527,9 +557,12 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
                               final uri = ref
                                   .read(ftpUrlBuilderProvider)
                                   .buildUrl(raw);
+                              final subUri = uri.startsWith('ftp://')
+                                  ? 'ffmpeg://$uri'
+                                  : uri;
                               unawaited(
                                 _player.setSubtitleTrack(
-                                  mk.SubtitleTrack.uri(uri),
+                                  mk.SubtitleTrack.uri(subUri),
                                 ),
                               );
                               Navigator.of(context).pop();
