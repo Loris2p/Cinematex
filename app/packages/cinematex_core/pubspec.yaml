@@ -1,0 +1,16 @@
+name: cinematex_core
+description: Pure Dart core package for Cinematex (Firebase REST, Firestore, TMDB search, FTP URLs, models).
+version: 0.1.0
+publish_to: 'none'
+
+environment:
+  sdk: ^3.14.0
+
+resolution: workspace
+
+dependencies:
+  http: ^1.7.0
+
+dev_dependencies:
+  lints: ^6.1.0
+  test: ^1.25.0
