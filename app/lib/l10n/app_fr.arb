@@ -100,10 +100,31 @@
   "noEpisodesTitle": "Aucun épisode indexé",
   "mediaNotFound": "Programme introuvable.",
   "backButton": "Retour",
-  "playerComingSoon": "Lecteur vidéo disponible en Phase 5 ({title}).",
-  "@playerComingSoon": {
+  "audioTracksTitle": "Pistes audio",
+  "subtitleTracksTitle": "Sous-titres",
+  "subtitleOff": "Désactivés",
+  "externalSubtitleTitle": "Sous-titre externe (.srt / .ass)",
+  "externalSubtitleHint": "Chemin Freebox ou URL (ex: /Disque dur/Films/sub.srt)",
+  "loadButton": "Charger",
+  "hdrModeTitle": "Affichage HDR / SDR",
+  "hdrModeAuto": "Auto",
+  "hdrModeForceSdr": "Forcer SDR (tone-mapping)",
+  "hdrModeHdr": "HDR (passthrough)",
+  "nextEpisodeButton": "Épisode suivant · {code}",
+  "@nextEpisodeButton": {
     "placeholders": {
-      "title": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "playbackMissingFile": "Aucun fichier vidéo associé à ce programme.",
+  "fullscreenEnter": "Plein écran",
+  "fullscreenExit": "Quitter le plein écran",
+  "playbackError": "Erreur de lecture : {details}",
+  "@playbackError": {
+    "placeholders": {
+      "details": {
         "type": "String"
       }
     }

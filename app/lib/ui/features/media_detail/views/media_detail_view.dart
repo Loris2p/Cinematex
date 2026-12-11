@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cinematex_core/cinematex_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,9 +7,11 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../l10n/generated/app_localizations.dart';
+import '../../../../routing/app_router.dart';
 import '../../../core/theme/app_theme_preset.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/focusable_card.dart';
+import '../../player/view_models/player_progress_tracker.dart';
 import '../view_models/media_detail_view_model.dart';
 
 /// Detail screen for a movie or series with backdrop, poster, synopsis,
@@ -24,17 +28,8 @@ class MediaDetailView extends ConsumerStatefulWidget {
 class _MediaDetailViewState extends ConsumerState<MediaDetailView> {
   int? _selectedSeason;
 
-  void _launchPlayback(String label) {
-    final l10n = AppLocalizations.of(context);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(l10n.playerComingSoon(label)),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-        ),
-      );
+  void _openPlayer(PlaybackRequest request) {
+    unawaited(context.push(AppRoutes.player, extra: request));
   }
 
   @override
@@ -76,11 +71,34 @@ class _MediaDetailViewState extends ConsumerState<MediaDetailView> {
               setState(() => _selectedSeason = season);
             },
             onPlayMovie: (fromStart) {
-              _launchPlayback(detail.media.title);
+              final startSec = fromStart
+                  ? 0
+                  : (detail.movieProgress?.completed == false
+                        ? (detail.movieProgress?.positionSec ?? 0)
+                        : 0);
+              _openPlayer(
+                PlaybackRequest(
+                  media: detail.media,
+                  startPositionSec: startSec,
+                ),
+              );
             },
             onPlayEpisode: (episode, fromStart) {
-              _launchPlayback(
-                '${detail.media.title} — ${formatEpisodeCode(episode)}',
+              final epProgress = episode.id != null
+                  ? detail.progressByEpisodeId[episode.id!]
+                  : null;
+              final startSec = fromStart
+                  ? 0
+                  : (epProgress?.completed == false
+                        ? (epProgress?.positionSec ?? 0)
+                        : 0);
+              _openPlayer(
+                PlaybackRequest(
+                  media: detail.media,
+                  episode: episode,
+                  episodes: detail.episodes,
+                  startPositionSec: startSec,
+                ),
               );
             },
           );

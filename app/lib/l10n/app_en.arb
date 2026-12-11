@@ -58,5 +58,19 @@
   "noEpisodesTitle": "No episodes indexed",
   "mediaNotFound": "Programme not found.",
   "backButton": "Back",
-  "playerComingSoon": "Video player coming in Phase 5 ({title})."
+  "audioTracksTitle": "Audio tracks",
+  "subtitleTracksTitle": "Subtitles",
+  "subtitleOff": "Off",
+  "externalSubtitleTitle": "External subtitle (.srt / .ass)",
+  "externalSubtitleHint": "Freebox path or URL (e.g. /Disque dur/Films/sub.srt)",
+  "loadButton": "Load",
+  "hdrModeTitle": "HDR / SDR display",
+  "hdrModeAuto": "Auto",
+  "hdrModeForceSdr": "Force SDR (tone-mapping)",
+  "hdrModeHdr": "HDR (passthrough)",
+  "nextEpisodeButton": "Next episode · {code}",
+  "playbackMissingFile": "No video file linked to this programme.",
+  "fullscreenEnter": "Fullscreen",
+  "fullscreenExit": "Exit fullscreen",
+  "playbackError": "Playback error: {details}"
 }

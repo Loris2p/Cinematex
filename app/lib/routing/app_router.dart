@@ -8,6 +8,8 @@ import '../ui/features/auth/view_models/auth_view_model.dart';
 import '../ui/features/auth/views/login_view.dart';
 import '../ui/features/home/views/home_view.dart';
 import '../ui/features/media_detail/views/media_detail_view.dart';
+import '../ui/features/player/view_models/player_progress_tracker.dart';
+import '../ui/features/player/views/player_view.dart';
 import '../ui/features/profiles/view_models/profiles_view_model.dart';
 import '../ui/features/profiles/views/profile_picker_view.dart';
 import '../ui/features/requests/views/requests_view.dart';
@@ -22,6 +24,7 @@ final class AppRoutes {
   static const String profiles = '/profiles';
   static const String home = '/home';
   static const String mediaDetail = '/media/:id';
+  static const String player = '/player';
   static const String requests = '/requests';
   static const String settings = '/settings';
 
@@ -96,6 +99,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) {
           final mediaId = state.pathParameters['id'] ?? '';
           return MediaDetailView(mediaId: mediaId);
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.player,
+        builder: (context, state) {
+          final request = state.extra! as PlaybackRequest;
+          return PlayerView(request: request);
         },
       ),
       StatefulShellRoute.indexedStack(
