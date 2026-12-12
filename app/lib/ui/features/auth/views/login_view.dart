@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../config/env_config.dart';
 import '../../../../l10n/generated/app_localizations.dart';
+import '../../../core/platform/tv_text_input.dart';
 import '../view_models/auth_view_model.dart';
 
 /// Login screen for the household Firebase Client account.
@@ -142,10 +143,10 @@ class _LoginViewState extends ConsumerState<LoginView> {
                         ),
                       ],
                       const SizedBox(height: 24),
-                      TextFormField(
+                      TvTextField(
                         controller: _emailController,
                         keyboardType: TextInputType.emailAddress,
-                        autofillHints: const [AutofillHints.email],
+                        inputKind: TvTextInputKind.email,
                         textInputAction: TextInputAction.next,
                         decoration: InputDecoration(
                           labelText: l10n.emailLabel,
@@ -160,12 +161,12 @@ class _LoginViewState extends ConsumerState<LoginView> {
                         },
                       ),
                       const SizedBox(height: 16),
-                      TextFormField(
+                      TvTextField(
                         controller: _passwordController,
                         obscureText: _obscurePassword,
-                        autofillHints: const [AutofillHints.password],
+                        inputKind: TvTextInputKind.password,
                         textInputAction: TextInputAction.done,
-                        onFieldSubmitted: (_) => unawaited(_submit()),
+                        onSubmitted: (_) => unawaited(_submit()),
                         decoration: InputDecoration(
                           labelText: l10n.passwordLabel,
                           prefixIcon: const Icon(Icons.lock_outline),

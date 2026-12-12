@@ -12,6 +12,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../../../../data/repositories/progress_repository.dart';
 import '../../../../data/services/playback_preferences.dart';
 import '../../../../l10n/generated/app_localizations.dart';
+import '../../../core/platform/tv_text_input.dart';
 import '../../home/view_models/home_view_model.dart';
 import '../../media_detail/view_models/media_detail_view_model.dart';
 import '../../profiles/view_models/profiles_view_model.dart';
@@ -540,7 +541,7 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
                       Row(
                         children: [
                           Expanded(
-                            child: TextField(
+                            child: TvTextField(
                               controller: externalController,
                               decoration: InputDecoration(
                                 hintText: l10n.externalSubtitleHint,

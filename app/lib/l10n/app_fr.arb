@@ -172,5 +172,7 @@
   "ftpSavedSnack": "Configuration FTP enregistrée.",
   "creditsSectionTitle": "Crédits & Licence",
   "creditsTmdbAttribution": "Powered by TMDB — Ce produit utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB.",
-  "creditsLicense": "Licence Apache-2.0 — Copyright 2026 Loris2p"
+  "creditsLicense": "Licence Apache-2.0 — Copyright 2026 Loris2p",
+  "exitAppTitle": "Quitter Cinematex ?",
+  "exitAppConfirm": "Quitter"
 }

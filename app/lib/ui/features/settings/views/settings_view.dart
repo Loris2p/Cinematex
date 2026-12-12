@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../data/services/playback_preferences.dart';
 import '../../../../l10n/generated/app_localizations.dart';
+import '../../../core/platform/tv_text_input.dart';
 import '../../../core/theme/app_theme_preset.dart';
 import '../../../core/theme/locale_view_model.dart';
 import '../../../core/theme/theme_view_model.dart';
@@ -251,7 +252,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
                   children: [
                     SizedBox(
                       width: 260,
-                      child: TextField(
+                      child: TvTextField(
                         controller: _hostController,
                         decoration: InputDecoration(
                           labelText: l10n.ftpHostLabel,
@@ -262,9 +263,10 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
                     ),
                     SizedBox(
                       width: 110,
-                      child: TextField(
+                      child: TvTextField(
                         controller: _portController,
                         keyboardType: TextInputType.number,
+                        inputKind: TvTextInputKind.number,
                         decoration: InputDecoration(
                           labelText: l10n.ftpPortLabel,
                           border: const OutlineInputBorder(),
@@ -274,7 +276,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
                     ),
                     SizedBox(
                       width: 240,
-                      child: TextField(
+                      child: TvTextField(
                         controller: _prefixController,
                         decoration: InputDecoration(
                           labelText: l10n.ftpPrefixLabel,

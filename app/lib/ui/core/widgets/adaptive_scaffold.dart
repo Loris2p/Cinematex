@@ -16,7 +16,7 @@ final class AdaptiveDestination {
 /// Width-only responsive shell scaffold (zero OS branching):
 /// - `< 600 px` (Compact): bottom [NavigationBar]
 /// - `>= 600 px` (Expanded): left [NavigationRail] (extended on wide screens)
-class AdaptiveScaffold extends StatelessWidget {
+class AdaptiveScaffold extends StatefulWidget {
   const AdaptiveScaffold({
     super.key,
     required this.selectedIndex,
@@ -38,18 +38,51 @@ class AdaptiveScaffold extends StatelessWidget {
   final Widget? trailing;
 
   @override
+  State<AdaptiveScaffold> createState() => _AdaptiveScaffoldState();
+}
+
+class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
+  final FocusScopeNode _railFocusNode = FocusScopeNode(
+    debugLabel: 'AdaptiveScaffoldRail',
+  );
+  final FocusScopeNode _bodyFocusNode = FocusScopeNode(
+    debugLabel: 'AdaptiveScaffoldBody',
+  );
+
+  @override
+  void dispose() {
+    _railFocusNode.dispose();
+    _bodyFocusNode.dispose();
+    super.dispose();
+  }
+
+  Object? _handleDirectionalFocus(
+    DirectionalFocusIntent intent, {
+    required TraversalDirection bridgeDirection,
+    required FocusScopeNode targetScope,
+  }) {
+    final primary = FocusManager.instance.primaryFocus;
+    final moved = primary?.focusInDirection(intent.direction) ?? false;
+    if (!moved && intent.direction == bridgeDirection) {
+      targetScope.requestFocus();
+      return true;
+    }
+    return moved;
+  }
+
+  @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
-        if (width < compactBreakpoint) {
+        if (width < AdaptiveScaffold.compactBreakpoint) {
           return Scaffold(
-            body: SafeArea(child: body),
+            body: SafeArea(child: widget.body),
             bottomNavigationBar: NavigationBar(
-              selectedIndex: selectedIndex,
-              onDestinationSelected: onDestinationSelected,
+              selectedIndex: widget.selectedIndex,
+              onDestinationSelected: widget.onDestinationSelected,
               destinations: [
-                for (final dest in destinations)
+                for (final dest in widget.destinations)
                   NavigationDestination(
                     icon: Icon(dest.icon),
                     selectedIcon: Icon(dest.selectedIcon),
@@ -60,31 +93,63 @@ class AdaptiveScaffold extends StatelessWidget {
           );
         }
 
-        final extended = width >= extendedRailBreakpoint;
+        final extended = width >= AdaptiveScaffold.extendedRailBreakpoint;
         return Scaffold(
           body: SafeArea(
             child: Row(
               children: [
-                NavigationRail(
-                  selectedIndex: selectedIndex,
-                  onDestinationSelected: onDestinationSelected,
-                  extended: extended,
-                  labelType: extended
-                      ? NavigationRailLabelType.none
-                      : NavigationRailLabelType.all,
-                  leading: leading,
-                  trailing: trailing,
-                  destinations: [
-                    for (final dest in destinations)
-                      NavigationRailDestination(
-                        icon: Icon(dest.icon),
-                        selectedIcon: Icon(dest.selectedIcon),
-                        label: Text(dest.label),
-                      ),
-                  ],
+                FocusScope(
+                  node: _railFocusNode,
+                  child: Actions(
+                    actions: <Type, Action<Intent>>{
+                      DirectionalFocusIntent:
+                          CallbackAction<DirectionalFocusIntent>(
+                            onInvoke: (intent) => _handleDirectionalFocus(
+                              intent,
+                              bridgeDirection: TraversalDirection.right,
+                              targetScope: _bodyFocusNode,
+                            ),
+                          ),
+                    },
+                    child: NavigationRail(
+                      selectedIndex: widget.selectedIndex,
+                      onDestinationSelected: widget.onDestinationSelected,
+                      extended: extended,
+                      labelType: extended
+                          ? NavigationRailLabelType.none
+                          : NavigationRailLabelType.all,
+                      leading: widget.leading,
+                      trailing: widget.trailing,
+                      destinations: [
+                        for (final dest in widget.destinations)
+                          NavigationRailDestination(
+                            icon: Icon(dest.icon),
+                            selectedIcon: Icon(dest.selectedIcon),
+                            label: Text(dest.label),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
                 const VerticalDivider(width: 1, thickness: 1),
-                Expanded(child: body),
+                Expanded(
+                  child: FocusScope(
+                    node: _bodyFocusNode,
+                    child: Actions(
+                      actions: <Type, Action<Intent>>{
+                        DirectionalFocusIntent:
+                            CallbackAction<DirectionalFocusIntent>(
+                              onInvoke: (intent) => _handleDirectionalFocus(
+                                intent,
+                                bridgeDirection: TraversalDirection.left,
+                                targetScope: _railFocusNode,
+                              ),
+                            ),
+                      },
+                      child: widget.body,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -88,11 +91,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: AppRoutes.login,
-        builder: (context, state) => const LoginView(),
+        builder: (context, state) => const _RootBackGuard(child: LoginView()),
       ),
       GoRoute(
         path: AppRoutes.profiles,
-        builder: (context, state) => const ProfilePickerView(),
+        builder: (context, state) =>
+            const _RootBackGuard(child: ProfilePickerView()),
       ),
       GoRoute(
         path: AppRoutes.mediaDetail,
@@ -179,48 +183,140 @@ class _SplashView extends StatelessWidget {
   }
 }
 
-class _AppShell extends StatelessWidget {
+class _AppShell extends ConsumerWidget {
   const _AppShell({required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    return AdaptiveScaffold(
-      selectedIndex: navigationShell.currentIndex,
-      onDestinationSelected: (index) {
-        navigationShell.goBranch(
-          index,
-          initialLocation: index == navigationShell.currentIndex,
-        );
+    final theme = Theme.of(context);
+    final activeProfile = ref.watch(activeProfileViewModelProvider).asData?.value;
+    final initial = activeProfile != null && activeProfile.name.trim().isNotEmpty
+        ? activeProfile.name.trim().substring(0, 1).toUpperCase()
+        : null;
+
+    return _RootBackGuard(
+      onBeforeExitPrompt: () {
+        if (navigationShell.currentIndex != 0) {
+          navigationShell.goBranch(0);
+          return true;
+        }
+        return false;
       },
-      leading: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Icon(
-          Icons.movie_filter_rounded,
-          color: Theme.of(context).colorScheme.primary,
-          size: 32,
+      child: AdaptiveScaffold(
+        selectedIndex: navigationShell.currentIndex,
+        onDestinationSelected: (index) {
+          navigationShell.goBranch(
+            index,
+            initialLocation: index == navigationShell.currentIndex,
+          );
+        },
+        leading: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Icon(
+            Icons.movie_filter_rounded,
+            color: theme.colorScheme.primary,
+            size: 32,
+          ),
         ),
+        trailing: Expanded(
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: IconButton(
+                tooltip: l10n.switchProfile,
+                onPressed: () {
+                  unawaited(
+                    ref
+                        .read(activeProfileViewModelProvider.notifier)
+                        .clearProfile(),
+                  );
+                },
+                icon: CircleAvatar(
+                  radius: 18,
+                  backgroundColor: theme.colorScheme.primaryContainer,
+                  foregroundColor: theme.colorScheme.onPrimaryContainer,
+                  child: initial != null
+                      ? Text(
+                          initial,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: theme.colorScheme.onPrimaryContainer,
+                          ),
+                        )
+                      : const Icon(Icons.person_rounded, size: 20),
+                ),
+              ),
+            ),
+          ),
+        ),
+        destinations: [
+          AdaptiveDestination(
+            label: l10n.navHome,
+            icon: Icons.home_outlined,
+            selectedIcon: Icons.home_rounded,
+          ),
+          AdaptiveDestination(
+            label: l10n.navRequests,
+            icon: Icons.add_to_queue_outlined,
+            selectedIcon: Icons.add_to_queue_rounded,
+          ),
+          AdaptiveDestination(
+            label: l10n.navSettings,
+            icon: Icons.settings_outlined,
+            selectedIcon: Icons.settings_rounded,
+          ),
+        ],
+        body: navigationShell,
       ),
-      destinations: [
-        AdaptiveDestination(
-          label: l10n.navHome,
-          icon: Icons.home_outlined,
-          selectedIcon: Icons.home_rounded,
-        ),
-        AdaptiveDestination(
-          label: l10n.navRequests,
-          icon: Icons.add_to_queue_outlined,
-          selectedIcon: Icons.add_to_queue_rounded,
-        ),
-        AdaptiveDestination(
-          label: l10n.navSettings,
-          icon: Icons.settings_outlined,
-          selectedIcon: Icons.settings_rounded,
-        ),
-      ],
-      body: navigationShell,
+    );
+  }
+}
+
+/// Intercepts system Back on root routes to avoid accidental app exit on TV.
+class _RootBackGuard extends StatelessWidget {
+  const _RootBackGuard({required this.child, this.onBeforeExitPrompt});
+
+  final Widget child;
+  final bool Function()? onBeforeExitPrompt;
+
+  Future<void> _confirmExit(BuildContext context) async {
+    if (onBeforeExitPrompt?.call() ?? false) return;
+    final l10n = AppLocalizations.of(context);
+    final shouldExit = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.exitAppTitle),
+        actions: [
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n.exitAppConfirm),
+          ),
+        ],
+      ),
+    );
+    if (shouldExit == true) {
+      await SystemNavigator.pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _confirmExit(context);
+      },
+      child: child,
     );
   }
 }

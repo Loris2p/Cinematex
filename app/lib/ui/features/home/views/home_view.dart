@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../domain/use_cases/home_feed_use_case.dart';
 import '../../../../l10n/generated/app_localizations.dart';
 import '../../../../routing/app_router.dart';
+import '../../../core/platform/tv_text_input.dart';
 import '../../../core/theme/app_theme_preset.dart';
 import '../../../core/theme/theme_view_model.dart';
 import '../../../core/widgets/error_view.dart';
@@ -141,7 +142,7 @@ class _HomeTopBar extends StatelessWidget {
           Expanded(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
-              child: TextField(
+              child: TvTextField(
                 controller: searchController,
                 onChanged: onSearchChanged,
                 decoration: InputDecoration(

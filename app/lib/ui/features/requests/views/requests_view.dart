@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../config/env_config.dart';
 import '../../../../l10n/generated/app_localizations.dart';
 import '../../../../routing/app_router.dart';
+import '../../../core/platform/tv_text_input.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../home/view_models/home_view_model.dart';
 import '../view_models/requests_view_model.dart';
@@ -135,7 +136,7 @@ class _RequestsViewState extends ConsumerState<RequestsView> {
                 Row(
                   children: [
                     Expanded(
-                      child: TextField(
+                      child: TvTextField(
                         controller: _queryController,
                         onChanged: (_) => setState(() {}),
                         onSubmitted: (_) => unawaited(_runSearch()),
