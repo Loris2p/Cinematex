@@ -19,10 +19,17 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "dev.cinematex.app/tv_input"
+        private const val MEDIA3_VIEW_TYPE = "dev.cinematex.app/media3_player"
     }
+
+    private val ftpProxy = FtpHttpProxyServer()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            MEDIA3_VIEW_TYPE,
+            Media3PlayerViewFactory(flutterEngine.dartExecutor.binaryMessenger, ftpProxy),
+        )
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -128,5 +135,10 @@ class MainActivity : FlutterActivity() {
         editText.requestFocus()
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.showSoftInput(editText, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    override fun onDestroy() {
+        ftpProxy.stop()
+        super.onDestroy()
     }
 }

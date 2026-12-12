@@ -1,13 +1,10 @@
 import 'dart:async';
 
 import 'package:cinematex_core/cinematex_core.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:media_kit/media_kit.dart' as mk;
-import 'package:media_kit_video/media_kit_video.dart';
 
 import '../../../../data/repositories/progress_repository.dart';
 import '../../../../data/services/playback_preferences.dart';
@@ -16,9 +13,10 @@ import '../../../core/platform/tv_text_input.dart';
 import '../../home/view_models/home_view_model.dart';
 import '../../media_detail/view_models/media_detail_view_model.dart';
 import '../../profiles/view_models/profiles_view_model.dart';
+import '../backends/video_player_backend.dart';
 import '../view_models/player_progress_tracker.dart';
 
-/// Fullscreen video player powered by `media_kit` over local Freebox FTP.
+/// Fullscreen video player (Media3 on Android/TV, libmpv on Linux) over local Freebox FTP.
 class PlayerView extends ConsumerStatefulWidget {
   const PlayerView({super.key, required this.request});
 
@@ -29,8 +27,7 @@ class PlayerView extends ConsumerStatefulWidget {
 }
 
 class _PlayerViewState extends ConsumerState<PlayerView> {
-  late final mk.Player _player;
-  late final VideoController _videoController;
+  late final VideoPlayerBackend _backend;
   late final ProgressRepository _progressRepo;
   late final String? _profileId;
 
@@ -45,13 +42,23 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
   bool _muted = false;
   bool _isFullscreen = false;
   bool _showControls = true;
-  bool _initialSeekDone = false;
   bool _preferredTracksApplied = false;
   bool _exiting = false;
   String? _playbackError;
 
   Timer? _saveTimer;
   Timer? _hideControlsTimer;
+  Timer? _seekIndicatorTimer;
+
+  final FocusNode _playerFocusNode = FocusNode(debugLabel: 'PlayerRoot');
+  final FocusNode _playPauseFocusNode = FocusNode(
+    debugLabel: 'PlayerPlayPause',
+  );
+
+  int _lastSeekDirection = 0;
+  DateTime? _lastSeekTapAt;
+  int _seekStepIndex = 0;
+  String? _seekIndicatorLabel;
 
   final List<StreamSubscription<Object?>> _subscriptions = [];
 
@@ -66,24 +73,7 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
       episodes: _currentRequest.episodes,
     );
 
-    _player = mk.Player(
-      configuration: const mk.PlayerConfiguration(
-        logLevel: kDebugMode ? mk.MPVLogLevel.warn : mk.MPVLogLevel.error,
-        protocolWhitelist: [
-          'udp',
-          'rtp',
-          'tcp',
-          'tls',
-          'data',
-          'file',
-          'http',
-          'https',
-          'crypto',
-          'ftp',
-        ],
-      ),
-    );
-    _videoController = VideoController(_player);
+    _backend = createVideoPlayerBackend();
 
     _bindPlayerStreams();
     unawaited(_startPlayback(_currentRequest));
@@ -97,7 +87,7 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
 
   void _bindPlayerStreams() {
     _subscriptions.add(
-      _player.stream.playing.listen((playing) {
+      _backend.playingStream.listen((playing) {
         final wasPlaying = _isPlaying;
         if (mounted) {
           setState(() => _isPlaying = playing);
@@ -113,7 +103,7 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
     );
 
     _subscriptions.add(
-      _player.stream.buffering.listen((buffering) {
+      _backend.bufferingStream.listen((buffering) {
         if (mounted) {
           setState(() => _isBuffering = buffering);
         }
@@ -121,7 +111,7 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
     );
 
     _subscriptions.add(
-      _player.stream.position.listen((pos) {
+      _backend.positionStream.listen((pos) {
         if (mounted) {
           setState(() => _position = pos);
         }
@@ -129,27 +119,15 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
     );
 
     _subscriptions.add(
-      _player.stream.duration.listen((dur) {
+      _backend.durationStream.listen((dur) {
         if (mounted) {
           setState(() => _duration = dur);
-        }
-        if (!_initialSeekDone &&
-            dur > Duration.zero &&
-            _currentRequest.startPositionSec > 0) {
-          _initialSeekDone = true;
-          final targetSec = _currentRequest.startPositionSec.clamp(
-            0,
-            dur.inSeconds > 5 ? dur.inSeconds - 3 : dur.inSeconds,
-          );
-          if (targetSec > 0) {
-            unawaited(_player.seek(Duration(seconds: targetSec)));
-          }
         }
       }),
     );
 
     _subscriptions.add(
-      _player.stream.volume.listen((vol) {
+      _backend.volumeStream.listen((vol) {
         if (mounted) {
           setState(() => _volume = vol);
         }
@@ -157,9 +135,9 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
     );
 
     _subscriptions.add(
-      _player.stream.tracks.listen((tracks) {
+      _backend.tracksStream.listen((tracks) {
         if (!_preferredTracksApplied &&
-            (tracks.audio.length > 2 || tracks.subtitle.length > 2)) {
+            (tracks.audio.isNotEmpty || tracks.subtitles.isNotEmpty)) {
           _preferredTracksApplied = true;
           unawaited(_applyProfileTrackPreferences(tracks));
         }
@@ -167,20 +145,12 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
     );
 
     _subscriptions.add(
-      _player.stream.error.listen((err) {
+      _backend.errorStream.listen((err) {
         if (err.isNotEmpty && mounted) {
           setState(() => _playbackError = err);
         }
       }),
     );
-
-    if (kDebugMode) {
-      _subscriptions.add(
-        _player.stream.log.listen((entry) {
-          debugPrint('[mpv ${entry.level}/${entry.prefix}] ${entry.text}');
-        }),
-      );
-    }
   }
 
   Future<void> _startPlayback(PlaybackRequest request) async {
@@ -192,22 +162,13 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
       return;
     }
 
-    // Wait until native VideoOutput is initialized (avoids AOT startup race).
-    await _videoController.platform.future;
-    if (!mounted) return;
-
     final hdrMode =
         ref.read(hdrModeViewModelProvider).asData?.value ?? HdrDisplayMode.auto;
-    await _configurePerformanceAndCache();
     await _applyHdrMode(hdrMode);
 
     final ftpBuilder = ref.read(ftpUrlBuilderProvider);
     final url = ftpBuilder.buildUrl(filePath);
-    // Prefix `ftp://` with `ffmpeg://` so media_kit's URIParser leaves raw UTF-8
-    // segments intact (required by FFmpeg's libavformat/ftp.c on Android & Windows).
-    final mediaUri = url.startsWith('ftp://') ? 'ffmpeg://$url' : url;
 
-    _initialSeekDone = request.startPositionSec <= 0;
     _preferredTracksApplied = false;
     if (mounted) {
       setState(() {
@@ -217,54 +178,29 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
       });
     }
 
-    await _player.open(mk.Media(mediaUri));
+    await _backend.open(url, startPositionSec: request.startPositionSec);
     _scheduleHideControls();
   }
 
-  Future<void> _configurePerformanceAndCache() async {
-    final platform = _player.platform;
-    if (platform is! mk.NativePlayer) return;
-
-    // Allow local Freebox `ftp://` URLs through libmpv's playlist loader (required on Android).
-    await platform.setProperty('load-unsafe-playlists', 'yes');
-    // Generous cache / readahead for smooth local FTP streaming (incl. 4K HEVC).
-    await platform.setProperty('cache', 'yes');
-    await platform.setProperty('demuxer-max-bytes', '134217728');
-    await platform.setProperty('demuxer-max-back-bytes', '33554432');
-    await platform.setProperty('demuxer-readahead-secs', '20');
-  }
-
   Future<void> _applyHdrMode(HdrDisplayMode mode) async {
-    final platform = _player.platform;
-    if (platform is! mk.NativePlayer) return;
-
-    switch (mode) {
-      case HdrDisplayMode.auto:
-        await platform.setProperty('tone-mapping', 'auto');
-        await platform.setProperty('target-colorspace-hint', 'yes');
-      case HdrDisplayMode.forceSdr:
-        await platform.setProperty('tone-mapping', 'hable');
-        await platform.setProperty('target-colorspace-hint', 'no');
-      case HdrDisplayMode.hdr:
-        await platform.setProperty('tone-mapping', 'clip');
-        await platform.setProperty('target-colorspace-hint', 'yes');
-    }
+    await _backend.applyHdrMode(mode);
   }
 
-  Future<void> _applyProfileTrackPreferences(mk.Tracks tracks) async {
+  Future<void> _applyProfileTrackPreferences(
+    PlayerTracksSnapshot tracks,
+  ) async {
     final profile = ref.read(activeProfileViewModelProvider).asData?.value;
     if (profile == null) return;
 
     final prefAudio = profile.preferredAudioLang;
     if (prefAudio != null && prefAudio.isNotEmpty) {
       for (final track in tracks.audio) {
-        if (track.id == 'auto' || track.id == 'no') continue;
         if (PlayerProgressTracker.matchesLanguage(
           preferredLang: prefAudio,
           trackLanguage: track.language,
           trackTitle: track.title,
         )) {
-          await _player.setAudioTrack(track);
+          await _backend.setAudioTrack(track.id);
           break;
         }
       }
@@ -273,16 +209,15 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
     final prefSub = profile.preferredSubtitleLang;
     if (prefSub != null && prefSub.isNotEmpty) {
       if (prefSub.trim().toLowerCase() == 'none') {
-        await _player.setSubtitleTrack(mk.SubtitleTrack.no());
+        await _backend.setSubtitleTrack('no');
       } else {
-        for (final track in tracks.subtitle) {
-          if (track.id == 'auto' || track.id == 'no') continue;
+        for (final track in tracks.subtitles) {
           if (PlayerProgressTracker.matchesLanguage(
             preferredLang: prefSub,
             trackLanguage: track.language,
             trackTitle: track.title,
           )) {
-            await _player.setSubtitleTrack(track);
+            await _backend.setSubtitleTrack(track.id);
             break;
           }
         }
@@ -355,12 +290,12 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
   Future<void> _toggleFullscreen() async {
     _showOverlay();
     if (_isFullscreen) {
-      await defaultExitNativeFullscreen();
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       if (mounted) {
         setState(() => _isFullscreen = false);
       }
     } else {
-      await defaultEnterNativeFullscreen();
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       if (mounted) {
         setState(() => _isFullscreen = true);
       }
@@ -372,11 +307,12 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
     _exiting = true;
     _saveTimer?.cancel();
     _hideControlsTimer?.cancel();
+    _seekIndicatorTimer?.cancel();
     if (_isFullscreen) {
-      await defaultExitNativeFullscreen();
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       _isFullscreen = false;
     }
-    await _player.pause();
+    await _backend.pause();
     await _saveProgress();
     if (!mounted) return;
     ref.invalidate(homeFeedProvider);
@@ -389,13 +325,28 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
     }
   }
 
-  void _showOverlay({bool autoHide = true}) {
+  void _showOverlay({bool autoHide = true, bool focusPlayPause = false}) {
     _hideControlsTimer?.cancel();
     if (!_showControls && mounted) {
       setState(() => _showControls = true);
+      if (focusPlayPause) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _showControls) {
+            _playPauseFocusNode.requestFocus();
+          }
+        });
+      }
     }
     if (autoHide && _isPlaying) {
       _scheduleHideControls();
+    }
+  }
+
+  void _hideOverlay() {
+    _hideControlsTimer?.cancel();
+    if (_showControls && mounted) {
+      setState(() => _showControls = false);
+      _playerFocusNode.requestFocus();
     }
   }
 
@@ -404,38 +355,63 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
     _hideControlsTimer = Timer(const Duration(seconds: 4), () {
       if (mounted && _isPlaying) {
         setState(() => _showControls = false);
+        _playerFocusNode.requestFocus();
       }
     });
   }
 
-  void _seekRelative(int deltaSeconds) {
-    _showOverlay();
-    final target = (_position.inSeconds + deltaSeconds).clamp(
-      0,
-      _duration.inSeconds,
-    );
-    unawaited(_player.seek(Duration(seconds: target)));
+  void _seekRelative(int deltaSeconds, {bool showControls = true}) {
+    if (showControls) {
+      _showOverlay();
+    }
+    final maxSec = _duration.inSeconds;
+    final target = maxSec > 0
+        ? (_position.inSeconds + deltaSeconds).clamp(0, maxSec)
+        : (_position.inSeconds + deltaSeconds).clamp(0, 1 << 30);
+    unawaited(_backend.seek(Duration(seconds: target)));
   }
 
-  void _adjustVolume(double delta) {
-    _showOverlay();
-    final next = (_volume + delta).clamp(0.0, 100.0);
-    _muted = next == 0;
-    unawaited(_player.setVolume(next));
+  void _seekAccelerated(int direction) {
+    const steps = <int>[10, 30, 60, 180];
+    final now = DateTime.now();
+    final isConsecutive =
+        _lastSeekDirection == direction &&
+        _lastSeekTapAt != null &&
+        now.difference(_lastSeekTapAt!) <= const Duration(milliseconds: 1500);
+    _seekStepIndex = isConsecutive
+        ? (_seekStepIndex + 1).clamp(0, steps.length - 1)
+        : 0;
+    _lastSeekDirection = direction;
+    _lastSeekTapAt = now;
+
+    final seconds = steps[_seekStepIndex] * direction;
+    _seekRelative(seconds, showControls: false);
+
+    final absSec = seconds.abs();
+    final label = absSec >= 60
+        ? '${direction > 0 ? '+' : '-'}${absSec ~/ 60}m'
+        : '${direction > 0 ? '+' : '-'}${absSec}s';
+    _seekIndicatorTimer?.cancel();
+    if (mounted) {
+      setState(() => _seekIndicatorLabel = label);
+    }
+    _seekIndicatorTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted) {
+        setState(() => _seekIndicatorLabel = null);
+      }
+    });
   }
 
   void _toggleMute() {
     _showOverlay();
     setState(() => _muted = !_muted);
-    unawaited(_player.setVolume(_muted ? 0 : (_volume > 0 ? _volume : 80)));
+    unawaited(_backend.setVolume(_muted ? 0 : (_volume > 0 ? _volume : 80)));
   }
 
   Future<void> _showAudioPicker() async {
     final l10n = AppLocalizations.of(context);
-    final tracks = _player.state.tracks.audio
-        .where((t) => t.id != 'auto' && t.id != 'no')
-        .toList(growable: false);
-    final current = _player.state.track.audio;
+    final tracks = _backend.audioTracks;
+    final currentId = _backend.selectedAudioId;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -454,7 +430,7 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
               for (final track in tracks)
                 ListTile(
                   leading: Icon(
-                    track.id == current.id
+                    track.id == currentId
                         ? Icons.radio_button_checked
                         : Icons.radio_button_off,
                   ),
@@ -462,7 +438,7 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
                     _formatTrackLabel(track.title, track.language, track.id),
                   ),
                   onTap: () {
-                    unawaited(_player.setAudioTrack(track));
+                    unawaited(_backend.setAudioTrack(track.id));
                     Navigator.of(context).pop();
                   },
                 ),
@@ -475,10 +451,8 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
 
   Future<void> _showSubtitlePicker() async {
     final l10n = AppLocalizations.of(context);
-    final tracks = _player.state.tracks.subtitle
-        .where((t) => t.id != 'auto' && t.id != 'no')
-        .toList(growable: false);
-    final current = _player.state.track.subtitle;
+    final tracks = _backend.subtitleTracks;
+    final currentId = _backend.selectedSubtitleId;
     final externalController = TextEditingController();
 
     await showModalBottomSheet<void>(
@@ -502,20 +476,20 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
                 ),
                 ListTile(
                   leading: Icon(
-                    current.id == 'no'
+                    currentId == 'no'
                         ? Icons.radio_button_checked
                         : Icons.radio_button_off,
                   ),
                   title: Text(l10n.subtitleOff),
                   onTap: () {
-                    unawaited(_player.setSubtitleTrack(mk.SubtitleTrack.no()));
+                    unawaited(_backend.setSubtitleTrack('no'));
                     Navigator.of(context).pop();
                   },
                 ),
                 for (final track in tracks)
                   ListTile(
                     leading: Icon(
-                      track.id == current.id
+                      track.id == currentId
                           ? Icons.radio_button_checked
                           : Icons.radio_button_off,
                     ),
@@ -523,7 +497,7 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
                       _formatTrackLabel(track.title, track.language, track.id),
                     ),
                     onTap: () {
-                      unawaited(_player.setSubtitleTrack(track));
+                      unawaited(_backend.setSubtitleTrack(track.id));
                       Navigator.of(context).pop();
                     },
                   ),
@@ -558,14 +532,7 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
                               final uri = ref
                                   .read(ftpUrlBuilderProvider)
                                   .buildUrl(raw);
-                              final subUri = uri.startsWith('ftp://')
-                                  ? 'ffmpeg://$uri'
-                                  : uri;
-                              unawaited(
-                                _player.setSubtitleTrack(
-                                  mk.SubtitleTrack.uri(subUri),
-                                ),
-                              );
+                              unawaited(_backend.setExternalSubtitle(uri));
                               Navigator.of(context).pop();
                             },
                             child: Text(l10n.loadButton),
@@ -646,16 +613,19 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
   void dispose() {
     _saveTimer?.cancel();
     _hideControlsTimer?.cancel();
+    _seekIndicatorTimer?.cancel();
+    _playerFocusNode.dispose();
+    _playPauseFocusNode.dispose();
     for (final sub in _subscriptions) {
       unawaited(sub.cancel());
     }
     if (_isFullscreen) {
-      unawaited(defaultExitNativeFullscreen());
+      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     }
     if (!_exiting) {
       unawaited(_saveProgress());
     }
-    unawaited(_player.dispose());
+    unawaited(_backend.dispose());
     super.dispose();
   }
 
@@ -681,289 +651,387 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
       durationMs > 0 ? durationMs : 1,
     );
 
-    return CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.space): () {
-          _showOverlay();
-          unawaited(_player.playOrPause());
-        },
-        const SingleActivator(LogicalKeyboardKey.select): () {
-          _showOverlay();
-          unawaited(_player.playOrPause());
-        },
-        const SingleActivator(LogicalKeyboardKey.mediaPlayPause): () {
-          _showOverlay();
-          unawaited(_player.playOrPause());
-        },
-        const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
-            _seekRelative(-10),
-        const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
-            _seekRelative(10),
-        const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
-            _adjustVolume(10),
-        const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
-            _adjustVolume(-10),
-        const SingleActivator(LogicalKeyboardKey.keyF): () {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_showControls) {
+          _hideOverlay();
+        } else if (_isFullscreen) {
           unawaited(_toggleFullscreen());
-        },
-        const SingleActivator(LogicalKeyboardKey.f11): () {
-          unawaited(_toggleFullscreen());
-        },
-        const SingleActivator(LogicalKeyboardKey.escape): () {
-          if (_isFullscreen) {
-            unawaited(_toggleFullscreen());
-          } else {
-            unawaited(_exitPlayer());
-          }
-        },
+        } else {
+          unawaited(_exitPlayer());
+        }
       },
-      child: Focus(
-        autofocus: true,
-        child: Scaffold(
-          backgroundColor: Colors.black,
-          body: MouseRegion(
-            onHover: (_) => _showOverlay(),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onDoubleTap: () => unawaited(_toggleFullscreen()),
-              onTap: () {
-                if (_showControls && _isPlaying) {
-                  setState(() => _showControls = false);
-                } else {
-                  _showOverlay();
-                }
-              },
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Center(
-                    child: Video(controller: _videoController, controls: null),
-                  ),
-                  if (_isBuffering && _playbackError == null)
-                    const Center(child: CircularProgressIndicator()),
-                  if (_playbackError != null)
-                    Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.error_outline_rounded,
-                              size: 48,
-                              color: theme.colorScheme.error,
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              _playbackError == 'missing_file'
-                                  ? l10n.playbackMissingFile
-                                  : l10n.playbackError(_playbackError!),
-                              style: theme.textTheme.bodyLarge,
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 16),
-                            FilledButton.tonal(
-                              onPressed: () => unawaited(_exitPlayer()),
-                              child: Text(l10n.backButton),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  if (showNextEpisodePrompt)
-                    Positioned(
-                      right: 24,
-                      bottom: 112,
-                      child: FilledButton.icon(
-                        onPressed: () => unawaited(_playNextEpisode()),
-                        icon: const Icon(Icons.skip_next_rounded),
-                        label: Text(
-                          l10n.nextEpisodeButton(
-                            formatEpisodeCode(_nextEpisode!),
-                          ),
-                        ),
-                      ),
-                    ),
-                  IgnorePointer(
-                    ignoring: !_showControls,
-                    child: AnimatedOpacity(
-                      opacity: _showControls ? 1.0 : 0.0,
-                      duration: const Duration(milliseconds: 200),
-                      child: DecoratedBox(
-                        decoration: const BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Color(0xB8000000),
-                              Colors.transparent,
-                              Colors.transparent,
-                              Color(0xD9000000),
-                            ],
-                            stops: [0.0, 0.22, 0.72, 1.0],
-                          ),
-                        ),
-                        child: SafeArea(
+      child: CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          const SingleActivator(LogicalKeyboardKey.space): () {
+            _showOverlay(focusPlayPause: true);
+            unawaited(_backend.playOrPause());
+          },
+          const SingleActivator(LogicalKeyboardKey.mediaPlayPause): () {
+            _showOverlay(focusPlayPause: true);
+            unawaited(_backend.playOrPause());
+          },
+          const SingleActivator(LogicalKeyboardKey.keyF): () {
+            unawaited(_toggleFullscreen());
+          },
+          const SingleActivator(LogicalKeyboardKey.f11): () {
+            unawaited(_toggleFullscreen());
+          },
+          const SingleActivator(LogicalKeyboardKey.escape): () {
+            if (_showControls) {
+              _hideOverlay();
+            } else if (_isFullscreen) {
+              unawaited(_toggleFullscreen());
+            } else {
+              unawaited(_exitPlayer());
+            }
+          },
+          if (!_showControls) ...{
+            const SingleActivator(LogicalKeyboardKey.select): () {
+              _showOverlay(focusPlayPause: true);
+              unawaited(_backend.playOrPause());
+            },
+            const SingleActivator(LogicalKeyboardKey.enter): () {
+              _showOverlay(focusPlayPause: true);
+              unawaited(_backend.playOrPause());
+            },
+            const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+                _seekAccelerated(-1),
+            const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+                _seekAccelerated(1),
+            const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+                _showOverlay(focusPlayPause: true),
+            const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+                _showOverlay(focusPlayPause: true),
+          },
+        },
+        child: Focus(
+          focusNode: _playerFocusNode,
+          autofocus: true,
+          onKeyEvent: (_, event) {
+            if (_showControls && event is KeyDownEvent) {
+              _scheduleHideControls();
+            }
+            return KeyEventResult.ignored;
+          },
+          child: Scaffold(
+            backgroundColor: Colors.black,
+            body: MouseRegion(
+              onHover: (_) => _showOverlay(),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onDoubleTap: () => unawaited(_toggleFullscreen()),
+                onTap: () {
+                  if (_showControls && _isPlaying) {
+                    setState(() => _showControls = false);
+                  } else {
+                    _showOverlay();
+                  }
+                },
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Center(child: _backend.buildView(context)),
+                    if (_isBuffering && _playbackError == null)
+                      const Center(child: CircularProgressIndicator()),
+                    if (_playbackError != null)
+                      Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
                           child: Column(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                                child: Row(
-                                  children: [
-                                    IconButton(
-                                      tooltip: l10n.backButton,
-                                      onPressed: () => unawaited(_exitPlayer()),
-                                      icon: const Icon(
-                                        Icons.arrow_back_rounded,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        headerTitle,
-                                        style: theme.textTheme.titleMedium
-                                            ?.copyWith(
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    IconButton(
-                                      tooltip: l10n.audioTracksTitle,
-                                      onPressed: () =>
-                                          unawaited(_showAudioPicker()),
-                                      icon: const Icon(
-                                        Icons.audiotrack_rounded,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                    IconButton(
-                                      tooltip: l10n.subtitleTracksTitle,
-                                      onPressed: () =>
-                                          unawaited(_showSubtitlePicker()),
-                                      icon: const Icon(
-                                        Icons.subtitles_outlined,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                    IconButton(
-                                      tooltip: l10n.hdrModeTitle,
-                                      onPressed: () =>
-                                          unawaited(_showHdrPicker()),
-                                      icon: const Icon(
-                                        Icons.hdr_on_rounded,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                              Icon(
+                                Icons.error_outline_rounded,
+                                size: 48,
+                                color: theme.colorScheme.error,
                               ),
-                              const Spacer(),
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  0,
-                                  16,
-                                  12,
-                                ),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Slider(
-                                      value: durationMs > 0
-                                          ? positionMs / durationMs
-                                          : 0,
-                                      onChanged: durationMs > 0
-                                          ? (ratio) {
-                                              _showOverlay();
-                                              unawaited(
-                                                _player.seek(
-                                                  Duration(
-                                                    milliseconds:
-                                                        (ratio * durationMs)
-                                                            .round(),
-                                                  ),
-                                                ),
-                                              );
-                                            }
-                                          : null,
+                              const SizedBox(height: 12),
+                              Text(
+                                _playbackError == 'missing_file'
+                                    ? l10n.playbackMissingFile
+                                    : l10n.playbackError(_playbackError!),
+                                style: theme.textTheme.bodyLarge,
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 16),
+                              FilledButton.tonal(
+                                onPressed: () => unawaited(_exitPlayer()),
+                                child: Text(l10n.backButton),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (showNextEpisodePrompt)
+                      Positioned(
+                        right: 24,
+                        bottom: 112,
+                        child: FilledButton.icon(
+                          onPressed: () => unawaited(_playNextEpisode()),
+                          icon: const Icon(Icons.skip_next_rounded),
+                          label: Text(
+                            l10n.nextEpisodeButton(
+                              formatEpisodeCode(_nextEpisode!),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (_seekIndicatorLabel != null)
+                      Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.72),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            _seekIndicatorLabel!,
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ExcludeFocus(
+                      excluding: !_showControls,
+                      child: IgnorePointer(
+                        ignoring: !_showControls,
+                        child: AnimatedOpacity(
+                          opacity: _showControls ? 1.0 : 0.0,
+                          duration: const Duration(milliseconds: 200),
+                          child: DecoratedBox(
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Color(0xB8000000),
+                                  Colors.transparent,
+                                  Colors.transparent,
+                                  Color(0xD9000000),
+                                ],
+                                stops: [0.0, 0.22, 0.72, 1.0],
+                              ),
+                            ),
+                            child: SafeArea(
+                              child: Column(
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
                                     ),
-                                    Row(
+                                    child: Row(
                                       children: [
                                         IconButton(
-                                          onPressed: () {
-                                            _showOverlay();
-                                            unawaited(_player.playOrPause());
-                                          },
-                                          icon: Icon(
-                                            _isPlaying
-                                                ? Icons.pause_rounded
-                                                : Icons.play_arrow_rounded,
-                                            color: Colors.white,
-                                            size: 30,
-                                          ),
-                                        ),
-                                        IconButton(
-                                          onPressed: () => _seekRelative(-10),
+                                          tooltip: l10n.backButton,
+                                          onPressed: () =>
+                                              unawaited(_exitPlayer()),
                                           icon: const Icon(
-                                            Icons.replay_10_rounded,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                        IconButton(
-                                          onPressed: () => _seekRelative(10),
-                                          icon: const Icon(
-                                            Icons.forward_10_rounded,
+                                            Icons.arrow_back_rounded,
                                             color: Colors.white,
                                           ),
                                         ),
                                         const SizedBox(width: 8),
-                                        Text(
-                                          '${formatPlaybackTime(_position.inSeconds)} / ${formatPlaybackTime(_duration.inSeconds)}',
-                                          style: theme.textTheme.labelMedium
-                                              ?.copyWith(color: Colors.white),
-                                        ),
-                                        const Spacer(),
-                                        IconButton(
-                                          onPressed: _toggleMute,
-                                          icon: Icon(
-                                            _muted || _volume == 0
-                                                ? Icons.volume_off_rounded
-                                                : Icons.volume_up_rounded,
-                                            color: Colors.white,
+                                        Expanded(
+                                          child: Text(
+                                            headerTitle,
+                                            style: theme.textTheme.titleMedium
+                                                ?.copyWith(
+                                                  color: Colors.white,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
                                         IconButton(
-                                          tooltip: _isFullscreen
-                                              ? l10n.fullscreenExit
-                                              : l10n.fullscreenEnter,
+                                          tooltip: l10n.audioTracksTitle,
                                           onPressed: () =>
-                                              unawaited(_toggleFullscreen()),
-                                          icon: Icon(
-                                            _isFullscreen
-                                                ? Icons.fullscreen_exit_rounded
-                                                : Icons.fullscreen_rounded,
+                                              unawaited(_showAudioPicker()),
+                                          icon: const Icon(
+                                            Icons.audiotrack_rounded,
                                             color: Colors.white,
                                           ),
+                                        ),
+                                        IconButton(
+                                          tooltip: l10n.subtitleTracksTitle,
+                                          onPressed: () =>
+                                              unawaited(_showSubtitlePicker()),
+                                          icon: const Icon(
+                                            Icons.subtitles_outlined,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                        if (_backend.supportsHdrMode)
+                                          IconButton(
+                                            tooltip: l10n.hdrModeTitle,
+                                            onPressed: () =>
+                                                unawaited(_showHdrPicker()),
+                                            icon: const Icon(
+                                              Icons.hdr_on_rounded,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      16,
+                                      0,
+                                      16,
+                                      12,
+                                    ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Shortcuts(
+                                          shortcuts: const <ShortcutActivator, Intent>{
+                                            SingleActivator(
+                                              LogicalKeyboardKey.arrowUp,
+                                            ): DirectionalFocusIntent(
+                                              TraversalDirection.up,
+                                            ),
+                                            SingleActivator(
+                                              LogicalKeyboardKey.arrowDown,
+                                            ): DirectionalFocusIntent(
+                                              TraversalDirection.down,
+                                            ),
+                                          },
+                                          child: Slider(
+                                            value: durationMs > 0
+                                                ? positionMs / durationMs
+                                                : 0,
+                                            divisions: durationMs > 60000
+                                                ? 100
+                                                : null,
+                                            onChanged: durationMs > 0
+                                                ? (ratio) {
+                                                    _showOverlay();
+                                                    unawaited(
+                                                      _backend.seek(
+                                                        Duration(
+                                                          milliseconds:
+                                                              (ratio *
+                                                                      durationMs)
+                                                                  .round(),
+                                                        ),
+                                                      ),
+                                                    );
+                                                  }
+                                                : null,
+                                          ),
+                                        ),
+                                        Row(
+                                          children: [
+                                            IconButton(
+                                              focusNode: _playPauseFocusNode,
+                                              onPressed: () {
+                                                _showOverlay();
+                                                unawaited(
+                                                  _backend.playOrPause(),
+                                                );
+                                              },
+                                              icon: Icon(
+                                                _isPlaying
+                                                    ? Icons.pause_rounded
+                                                    : Icons.play_arrow_rounded,
+                                                color: Colors.white,
+                                                size: 30,
+                                              ),
+                                            ),
+                                            IconButton(
+                                              tooltip: '-60s',
+                                              onPressed: () =>
+                                                  _seekRelative(-60),
+                                              icon: const Icon(
+                                                Icons.fast_rewind_rounded,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                            IconButton(
+                                              tooltip: '-10s',
+                                              onPressed: () =>
+                                                  _seekRelative(-10),
+                                              icon: const Icon(
+                                                Icons.replay_10_rounded,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                            IconButton(
+                                              tooltip: '+10s',
+                                              onPressed: () =>
+                                                  _seekRelative(10),
+                                              icon: const Icon(
+                                                Icons.forward_10_rounded,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                            IconButton(
+                                              tooltip: '+60s',
+                                              onPressed: () =>
+                                                  _seekRelative(60),
+                                              icon: const Icon(
+                                                Icons.fast_forward_rounded,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              '${formatPlaybackTime(_position.inSeconds)} / ${formatPlaybackTime(_duration.inSeconds)}',
+                                              style: theme.textTheme.labelMedium
+                                                  ?.copyWith(
+                                                    color: Colors.white,
+                                                  ),
+                                            ),
+                                            const Spacer(),
+                                            IconButton(
+                                              onPressed: _toggleMute,
+                                              icon: Icon(
+                                                _muted || _volume == 0
+                                                    ? Icons.volume_off_rounded
+                                                    : Icons.volume_up_rounded,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                            IconButton(
+                                              tooltip: _isFullscreen
+                                                  ? l10n.fullscreenExit
+                                                  : l10n.fullscreenEnter,
+                                              onPressed: () => unawaited(
+                                                _toggleFullscreen(),
+                                              ),
+                                              icon: Icon(
+                                                _isFullscreen
+                                                    ? Icons
+                                                          .fullscreen_exit_rounded
+                                                    : Icons.fullscreen_rounded,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ],
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

@@ -192,8 +192,12 @@ class _AppShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final activeProfile = ref.watch(activeProfileViewModelProvider).asData?.value;
-    final initial = activeProfile != null && activeProfile.name.trim().isNotEmpty
+    final activeProfile = ref
+        .watch(activeProfileViewModelProvider)
+        .asData
+        ?.value;
+    final initial =
+        activeProfile != null && activeProfile.name.trim().isNotEmpty
         ? activeProfile.name.trim().substring(0, 1).toUpperCase()
         : null;
 
