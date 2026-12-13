@@ -15,34 +15,17 @@ final profilesProvider = FutureProvider<List<Profile>>((ref) async {
 });
 
 /// ViewModel managing the currently active viewer profile.
+///
+/// Always starts unselected (`null`) so the household profile picker
+/// (*"Qui regarde ?"*) is presented on every app launch.
 class ActiveProfileViewModel extends AsyncNotifier<Profile?> {
   @override
   Future<Profile?> build() async {
-    final authState = ref.watch(authViewModelProvider);
-    if (authState.asData?.value != AuthStatus.authenticated) {
-      return null;
-    }
-
-    final repo = ref.watch(profileRepositoryProvider);
-    final savedId = await repo.readSavedProfileId();
-    if (savedId == null || savedId.isEmpty) {
-      return null;
-    }
-
-    try {
-      final profiles = await ref.watch(profilesProvider.future);
-      for (final profile in profiles) {
-        if (profile.id == savedId) {
-          return profile;
-        }
-      }
-      return null;
-    } on CinematexException {
-      return null;
-    }
+    ref.watch(authViewModelProvider);
+    return null;
   }
 
-  /// Selects [profile] as active and persists its ID locally.
+  /// Selects [profile] as active for the current session.
   Future<void> selectProfile(Profile profile) async {
     final id = profile.id;
     if (id != null && id.isNotEmpty) {

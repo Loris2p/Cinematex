@@ -27,6 +27,16 @@ class MediaDetailView extends ConsumerStatefulWidget {
 
 class _MediaDetailViewState extends ConsumerState<MediaDetailView> {
   int? _selectedSeason;
+  bool _initialFocusRequested = false;
+  final FocusNode _primaryActionFocusNode = FocusNode(
+    debugLabel: 'MediaDetailPrimaryAction',
+  );
+
+  @override
+  void dispose() {
+    _primaryActionFocusNode.dispose();
+    super.dispose();
+  }
 
   void _openPlayer(PlaybackRequest request) {
     unawaited(context.push(AppRoutes.player, extra: request));
@@ -64,9 +74,19 @@ class _MediaDetailViewState extends ConsumerState<MediaDetailView> {
               : (detail.primaryEpisode?.season ??
                     (seasons.isNotEmpty ? seasons.first : null));
 
+          if (!_initialFocusRequested) {
+            _initialFocusRequested = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && _primaryActionFocusNode.canRequestFocus) {
+                _primaryActionFocusNode.requestFocus();
+              }
+            });
+          }
+
           return _MediaDetailBody(
             detail: detail,
             selectedSeason: effectiveSeason,
+            primaryActionFocusNode: _primaryActionFocusNode,
             onSelectSeason: (season) {
               setState(() => _selectedSeason = season);
             },
@@ -112,6 +132,7 @@ class _MediaDetailBody extends StatelessWidget {
   const _MediaDetailBody({
     required this.detail,
     required this.selectedSeason,
+    required this.primaryActionFocusNode,
     required this.onSelectSeason,
     required this.onPlayMovie,
     required this.onPlayEpisode,
@@ -119,6 +140,7 @@ class _MediaDetailBody extends StatelessWidget {
 
   final MediaDetailState detail;
   final int? selectedSeason;
+  final FocusNode primaryActionFocusNode;
   final ValueChanged<int> onSelectSeason;
   final ValueChanged<bool> onPlayMovie;
   final void Function(Episode episode, bool fromStart) onPlayEpisode;
@@ -267,6 +289,7 @@ class _MediaDetailBody extends StatelessWidget {
                       runSpacing: 10,
                       children: [
                         FilledButton.icon(
+                          focusNode: primaryActionFocusNode,
                           autofocus: true,
                           onPressed: () {
                             if (isSeries) {

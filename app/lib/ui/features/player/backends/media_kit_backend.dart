@@ -215,7 +215,11 @@ class MediaKitBackend implements VideoPlayerBackend {
 
   @override
   Widget buildView(BuildContext context) {
-    return Video(controller: _videoController, controls: null);
+    return Video(
+      controller: _videoController,
+      controls: null,
+      filterQuality: FilterQuality.high,
+    );
   }
 
   @override
