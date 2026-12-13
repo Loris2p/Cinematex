@@ -50,3 +50,6 @@ app.*.map.json
 # Generated localizations
 lib/l10n/generated/
 
+app/android/key.properties
+*.jks
+*.keystore

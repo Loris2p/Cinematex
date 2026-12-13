@@ -1,4 +1,4 @@
-package dev.cinematex.cinematex_app
+package app.cinematex
 
 import android.app.AlertDialog
 import android.app.UiModeManager
