@@ -49,64 +49,75 @@ class _HomeViewState extends ConsumerState<HomeView> {
         ref.watch(themePresetViewModelProvider).asData?.value ??
         AppThemePreset.netflix;
 
-    return Column(
-      children: [
-        _HomeTopBar(
-          searchController: _searchController,
-          searchQuery: searchQuery,
-          activePreset: activePreset,
-          onSearchChanged: (value) {
-            ref.read(homeSearchQueryProvider.notifier).setQuery(value);
-          },
-          onClearSearch: () {
-            _searchController.clear();
-            ref.read(homeSearchQueryProvider.notifier).clear();
-          },
-          onSelectTheme: (preset) {
-            unawaited(
-              ref.read(themePresetViewModelProvider.notifier).setPreset(preset),
-            );
-          },
-          onRefresh: () => ref.invalidate(homeFeedProvider),
-        ),
-        Expanded(
-          child: feedAsync.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (error, _) => ErrorView(
-              message: l10n.genericError(error.toString()),
-              onRetry: () => ref.invalidate(homeFeedProvider),
+    return FocusTraversalGroup(
+      policy: OrderedTraversalPolicy(),
+      child: Column(
+        children: [
+          FocusTraversalOrder(
+            order: const NumericFocusOrder(2),
+            child: _HomeTopBar(
+              searchController: _searchController,
+              searchQuery: searchQuery,
+              activePreset: activePreset,
+              onSearchChanged: (value) {
+                ref.read(homeSearchQueryProvider.notifier).setQuery(value);
+              },
+              onClearSearch: () {
+                _searchController.clear();
+                ref.read(homeSearchQueryProvider.notifier).clear();
+              },
+              onSelectTheme: (preset) {
+                unawaited(
+                  ref
+                      .read(themePresetViewModelProvider.notifier)
+                      .setPreset(preset),
+                );
+              },
+              onRefresh: () => ref.invalidate(homeFeedProvider),
             ),
-            data: (feed) {
-              if (feed.isEmpty) {
-                return _EmptyState(
-                  icon: Icons.movie_creation_outlined,
-                  title: l10n.emptyCatalogTitle,
-                  subtitle: l10n.emptyCatalogSubtitle,
-                  onRefresh: () => ref.invalidate(homeFeedProvider),
-                );
-              }
-
-              if (searchQuery.trim().isNotEmpty) {
-                final results = feed.search(searchQuery);
-                if (results.isEmpty) {
-                  return _EmptyState(
-                    icon: Icons.search_off_rounded,
-                    title: l10n.emptySearchTitle,
-                    subtitle: l10n.emptySearchSubtitle,
-                  );
-                }
-                return _SearchResultsGrid(
-                  results: results,
-                  progressByMediaId: feed.progressByMediaId,
-                  onTapMedia: _openMedia,
-                );
-              }
-
-              return _CatalogScrollView(feed: feed, onTapMedia: _openMedia);
-            },
           ),
-        ),
-      ],
+          Expanded(
+            child: FocusTraversalOrder(
+              order: const NumericFocusOrder(1),
+              child: feedAsync.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (error, _) => ErrorView(
+                  message: l10n.genericError(error.toString()),
+                  onRetry: () => ref.invalidate(homeFeedProvider),
+                ),
+                data: (feed) {
+                  if (feed.isEmpty) {
+                    return _EmptyState(
+                      icon: Icons.movie_creation_outlined,
+                      title: l10n.emptyCatalogTitle,
+                      subtitle: l10n.emptyCatalogSubtitle,
+                      onRefresh: () => ref.invalidate(homeFeedProvider),
+                    );
+                  }
+
+                  if (searchQuery.trim().isNotEmpty) {
+                    final results = feed.search(searchQuery);
+                    if (results.isEmpty) {
+                      return _EmptyState(
+                        icon: Icons.search_off_rounded,
+                        title: l10n.emptySearchTitle,
+                        subtitle: l10n.emptySearchSubtitle,
+                      );
+                    }
+                    return _SearchResultsGrid(
+                      results: results,
+                      progressByMediaId: feed.progressByMediaId,
+                      onTapMedia: _openMedia,
+                    );
+                  }
+
+                  return _CatalogScrollView(feed: feed, onTapMedia: _openMedia);
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -343,6 +354,7 @@ class _HeroBanner extends StatelessWidget {
           runSpacing: 8,
           children: [
             FilledButton.icon(
+              autofocus: true,
               onPressed: onOpen,
               icon: const Icon(Icons.play_arrow_rounded),
               label: Text(canResume ? l10n.resumeButton : l10n.playButton),

@@ -52,6 +52,28 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
   );
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _bodyFocusNode.requestFocus();
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant AdaptiveScaffold oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedIndex != widget.selectedIndex) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _bodyFocusNode.requestFocus();
+        }
+      });
+    }
+  }
+
+  @override
   void dispose() {
     _railFocusNode.dispose();
     _bodyFocusNode.dispose();
@@ -139,6 +161,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
                 Expanded(
                   child: FocusScope(
                     node: _bodyFocusNode,
+                    autofocus: true,
                     child: Actions(
                       actions: <Type, Action<Intent>>{
                         DirectionalFocusIntent:
