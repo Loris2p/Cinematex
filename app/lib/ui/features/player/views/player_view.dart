@@ -10,6 +10,7 @@ import '../../../../data/repositories/progress_repository.dart';
 import '../../../../data/services/playback_preferences.dart';
 import '../../../../l10n/generated/app_localizations.dart';
 import '../../../core/platform/tv_text_input.dart';
+import '../../../core/platform/window_fullscreen.dart';
 import '../../home/view_models/home_view_model.dart';
 import '../../media_detail/view_models/media_detail_view_model.dart';
 import '../../profiles/view_models/profiles_view_model.dart';
@@ -320,12 +321,12 @@ class _PlayerViewState extends ConsumerState<PlayerView>
   Future<void> _toggleFullscreen() async {
     _showOverlay();
     if (_isFullscreen) {
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      await WindowFullscreen.exit();
       if (mounted) {
         setState(() => _isFullscreen = false);
       }
     } else {
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      await WindowFullscreen.enter();
       if (mounted) {
         setState(() => _isFullscreen = true);
       }
@@ -339,7 +340,7 @@ class _PlayerViewState extends ConsumerState<PlayerView>
     _hideControlsTimer?.cancel();
     _seekIndicatorTimer?.cancel();
     if (_isFullscreen) {
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      await WindowFullscreen.exit();
       _isFullscreen = false;
     }
     await _backend.pause();
@@ -651,7 +652,7 @@ class _PlayerViewState extends ConsumerState<PlayerView>
       unawaited(sub.cancel());
     }
     if (_isFullscreen) {
-      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+      unawaited(WindowFullscreen.exit());
     }
     if (!_exiting) {
       unawaited(_backend.pause());
@@ -771,10 +772,10 @@ class _PlayerViewState extends ConsumerState<PlayerView>
             unawaited(_toggleFullscreen());
           },
           const SingleActivator(LogicalKeyboardKey.escape): () {
-            if (_showControls) {
-              _hideOverlay();
-            } else if (_isFullscreen) {
+            if (_isFullscreen) {
               unawaited(_toggleFullscreen());
+            } else if (_showControls) {
+              _hideOverlay();
             } else {
               unawaited(_exitPlayer());
             }
