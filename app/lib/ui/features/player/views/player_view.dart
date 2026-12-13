@@ -15,6 +15,7 @@ import '../../media_detail/view_models/media_detail_view_model.dart';
 import '../../profiles/view_models/profiles_view_model.dart';
 import '../backends/video_player_backend.dart';
 import '../view_models/player_progress_tracker.dart';
+import 'tv_player_overlay.dart';
 
 /// Fullscreen video player (Media3 on Android/TV, libmpv on Linux) over local Freebox FTP.
 class PlayerView extends ConsumerStatefulWidget {
@@ -26,7 +27,8 @@ class PlayerView extends ConsumerStatefulWidget {
   ConsumerState<PlayerView> createState() => _PlayerViewState();
 }
 
-class _PlayerViewState extends ConsumerState<PlayerView> {
+class _PlayerViewState extends ConsumerState<PlayerView>
+    with WidgetsBindingObserver {
   late final VideoPlayerBackend _backend;
   late final ProgressRepository _progressRepo;
   late final String? _profileId;
@@ -41,7 +43,9 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
   double _volume = 100;
   bool _muted = false;
   bool _isFullscreen = false;
+  bool _isAndroidTv = false;
   bool _showControls = true;
+  bool _nextEpisodeDismissed = false;
   bool _preferredTracksApplied = false;
   bool _exiting = false;
   String? _playbackError;
@@ -65,6 +69,7 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _progressRepo = ref.read(progressRepositoryProvider);
     _profileId = ref.read(activeProfileViewModelProvider).asData?.value?.id;
     _currentRequest = widget.request;
@@ -76,6 +81,7 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
     _backend = createVideoPlayerBackend();
 
     _bindPlayerStreams();
+    unawaited(_detectTv());
     unawaited(_startPlayback(_currentRequest));
 
     _saveTimer = Timer.periodic(PlayerProgressTracker.saveInterval, (_) {
@@ -83,6 +89,25 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
         unawaited(_saveProgress());
       }
     });
+  }
+
+  Future<void> _detectTv() async {
+    final isTv = await TvTextInput.isAndroidTv();
+    if (mounted && isTv != _isAndroidTv) {
+      setState(() => _isAndroidTv = isTv);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      if (_isPlaying) {
+        unawaited(_backend.pause());
+        unawaited(_saveProgress());
+      }
+    }
   }
 
   void _bindPlayerStreams() {
@@ -269,18 +294,23 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
   Future<void> _playNextEpisode() async {
     final next = _nextEpisode;
     if (next == null) return;
+    await _playEpisode(next);
+  }
+
+  Future<void> _playEpisode(Episode target) async {
     await _saveProgress();
 
     final nextRequest = PlaybackRequest(
       media: _currentRequest.media,
-      episode: next,
+      episode: target,
       episodes: _currentRequest.episodes,
       startPositionSec: 0,
     );
     setState(() {
       _currentRequest = nextRequest;
+      _nextEpisodeDismissed = false;
       _nextEpisode = PlayerProgressTracker.findNextEpisode(
-        currentEpisode: next,
+        currentEpisode: target,
         episodes: _currentRequest.episodes,
       );
     });
@@ -611,6 +641,7 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _saveTimer?.cancel();
     _hideControlsTimer?.cancel();
     _seekIndicatorTimer?.cancel();
@@ -623,6 +654,7 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
       unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     }
     if (!_exiting) {
+      unawaited(_backend.pause());
       unawaited(_saveProgress());
     }
     unawaited(_backend.dispose());
@@ -640,10 +672,69 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
 
     final showNextEpisodePrompt =
         _nextEpisode != null &&
-        PlayerProgressTracker.isCompleted(
+        !_nextEpisodeDismissed &&
+        PlayerProgressTracker.shouldShowNextEpisodePrompt(
           positionSec: _position.inSeconds,
           durationSec: _duration.inSeconds,
         );
+
+    if (_isAndroidTv) {
+      final hdrMode =
+          ref.watch(hdrModeViewModelProvider).asData?.value ??
+          HdrDisplayMode.auto;
+      final episodeSubtitle = episode != null
+          ? '${formatEpisodeCode(episode)}${episode.title.isNotEmpty ? ' · ${episode.title}' : ''}'
+          : null;
+      return Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            Center(child: _backend.buildView(context)),
+            TvPlayerOverlay(
+              title: _currentRequest.media.title,
+              episodeSubtitle: episodeSubtitle,
+              isPlaying: _isPlaying,
+              isBuffering: _isBuffering,
+              position: _position,
+              duration: _duration,
+              episodes: _currentRequest.episodes,
+              currentEpisode: episode,
+              nextEpisode: _nextEpisode,
+              showNextEpisodePrompt: showNextEpisodePrompt,
+              audioTracks: _backend.audioTracks,
+              selectedAudioId: _backend.selectedAudioId,
+              subtitleTracks: _backend.subtitleTracks,
+              selectedSubtitleId: _backend.selectedSubtitleId,
+              supportsHdrMode: _backend.supportsHdrMode,
+              hdrMode: hdrMode,
+              playbackError: _playbackError,
+              onTogglePlayPause: () => unawaited(_backend.playOrPause()),
+              onSeek: (pos) => unawaited(_backend.seek(pos)),
+              onPlayEpisode: (ep) => unawaited(_playEpisode(ep)),
+              onPlayNextEpisode: () => unawaited(_playNextEpisode()),
+              onDismissNextEpisodePrompt: () {
+                setState(() => _nextEpisodeDismissed = true);
+              },
+              onSelectAudioTrack: (id) => unawaited(_backend.setAudioTrack(id)),
+              onSelectSubtitleTrack: (id) =>
+                  unawaited(_backend.setSubtitleTrack(id)),
+              onSelectExternalSubtitle: (raw) {
+                final uri = ref.read(ftpUrlBuilderProvider).buildUrl(raw);
+                unawaited(_backend.setExternalSubtitle(uri));
+              },
+              onSelectHdrMode: (mode) {
+                unawaited(
+                  ref.read(hdrModeViewModelProvider.notifier).setMode(mode),
+                );
+                unawaited(_applyHdrMode(mode));
+              },
+              onExit: () => unawaited(_exitPlayer()),
+            ),
+          ],
+        ),
+      );
+    }
 
     final durationMs = _duration.inMilliseconds;
     final positionMs = _position.inMilliseconds.clamp(
@@ -769,14 +860,35 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
                       Positioned(
                         right: 24,
                         bottom: 112,
-                        child: FilledButton.icon(
-                          onPressed: () => unawaited(_playNextEpisode()),
-                          icon: const Icon(Icons.skip_next_rounded),
-                          label: Text(
-                            l10n.nextEpisodeButton(
-                              formatEpisodeCode(_nextEpisode!),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.white,
+                                backgroundColor: Colors.black.withValues(
+                                  alpha: 0.72,
+                                ),
+                                side: BorderSide(
+                                  color: Colors.white.withValues(alpha: 0.45),
+                                ),
+                              ),
+                              onPressed: () {
+                                setState(() => _nextEpisodeDismissed = true);
+                              },
+                              child: Text(l10n.watchCreditsButton),
                             ),
-                          ),
+                            const SizedBox(width: 8),
+                            FilledButton.icon(
+                              onPressed: () => unawaited(_playNextEpisode()),
+                              icon: const Icon(Icons.skip_next_rounded),
+                              label: Text(
+                                l10n.nextEpisodeButton(
+                                  formatEpisodeCode(_nextEpisode!),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     if (_seekIndicatorLabel != null)
