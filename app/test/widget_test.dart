@@ -173,7 +173,8 @@ void main() {
     await tester.tap(find.text('Loris'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Films'), findsOneWidget);
+    expect(find.text('Films'), findsWidgets);
+    expect(find.text('Séries'), findsWidgets);
     expect(find.text('Inception'), findsWidgets);
   });
 
@@ -224,4 +225,34 @@ void main() {
       await tester.binding.setSurfaceSize(null);
     },
   );
+
+  test('each AppThemePreset exposes distinct global layout tokens', () {
+    final infuse = buildCinematexTheme(AppThemePreset.infuse)
+        .extension<CinematexThemeTokens>()!;
+    final netflix = buildCinematexTheme(AppThemePreset.netflix)
+        .extension<CinematexThemeTokens>()!;
+    final plex = buildCinematexTheme(AppThemePreset.plex)
+        .extension<CinematexThemeTokens>()!;
+    final mubi = buildCinematexTheme(AppThemePreset.mubi)
+        .extension<CinematexThemeTokens>()!;
+    final googleTv = buildCinematexTheme(AppThemePreset.googleTv)
+        .extension<CinematexThemeTokens>()!;
+
+    expect(infuse.cardLayout, CatalogCardLayout.landscape);
+    expect(infuse.heroCentered, isTrue);
+
+    expect(netflix.cardLayout, CatalogCardLayout.poster);
+    expect(netflix.heroFullBleed, isTrue);
+
+    expect(plex.heroShowPosterThumb, isTrue);
+    expect(plex.showSectionCounts, isTrue);
+    expect(plex.showRailDivider, isTrue);
+
+    expect(mubi.cardLayout, CatalogCardLayout.landscape);
+    expect(mubi.sectionHeaderUppercase, isTrue);
+
+    expect(googleTv.cardLayout, CatalogCardLayout.mixedContinueLandscape);
+    expect(googleTv.useLandscapeCards(isContinueWatching: true), isTrue);
+    expect(googleTv.useLandscapeCards(isContinueWatching: false), isFalse);
+  });
 }

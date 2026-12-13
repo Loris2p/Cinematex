@@ -6,8 +6,8 @@ import '../../../l10n/generated/app_localizations.dart';
 import '../theme/app_theme_preset.dart';
 import 'focusable_card.dart';
 
-/// Poster card for a movie or series with unified touch/mouse/D-Pad focus
-/// and optional playback progress bar.
+/// Poster or 16:9 landscape card for a movie or series with unified
+/// touch/mouse/D-Pad focus and optional playback progress bar.
 class MediaPosterCard extends StatelessWidget {
   const MediaPosterCard({
     super.key,
@@ -15,6 +15,8 @@ class MediaPosterCard extends StatelessWidget {
     required this.onTap,
     this.progress,
     this.width = 160,
+    this.landscape = false,
+    this.showTypeBadge = true,
     this.autofocus = false,
   });
 
@@ -22,6 +24,8 @@ class MediaPosterCard extends StatelessWidget {
   final VoidCallback onTap;
   final Progress? progress;
   final double width;
+  final bool landscape;
+  final bool showTypeBadge;
   final bool autofocus;
 
   @override
@@ -32,6 +36,12 @@ class MediaPosterCard extends StatelessWidget {
     final hasPoster =
         media.posterUrl.startsWith('http://') ||
         media.posterUrl.startsWith('https://');
+    final hasBackdrop =
+        media.backdropUrl.startsWith('http://') ||
+        media.backdropUrl.startsWith('https://');
+    final imageUrl = landscape
+        ? (hasBackdrop ? media.backdropUrl : (hasPoster ? media.posterUrl : ''))
+        : (hasPoster ? media.posterUrl : '');
     final ratio = progress != null && !progress!.completed
         ? progress!.ratio
         : null;
@@ -43,44 +53,59 @@ class MediaPosterCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           AspectRatio(
-            aspectRatio: 2 / 3,
+            aspectRatio: landscape ? 16 / 9 : 2 / 3,
             child: FocusableCard(
               autofocus: autofocus,
               onPressed: onTap,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (hasPoster)
+                  if (imageUrl.isNotEmpty)
                     CachedNetworkImage(
-                      imageUrl: media.posterUrl,
+                      imageUrl: imageUrl,
                       fit: BoxFit.cover,
                       placeholder: (_, _) => _PosterFallback(media: media),
                       errorWidget: (_, _, _) => _PosterFallback(media: media),
                     )
                   else
                     _PosterFallback(media: media),
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 3,
-                      ),
+                  if (landscape)
+                    DecoratedBox(
                       decoration: BoxDecoration(
-                        color: tokens.glassSurface,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        media.type == MediaType.movie
-                            ? l10n.mediaTypeMovie
-                            : l10n.mediaTypeSeries,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: 0.45),
+                          ],
+                          stops: const [0.55, 1.0],
                         ),
                       ),
                     ),
-                  ),
+                  if (showTypeBadge)
+                    Positioned(
+                      top: 8,
+                      right: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: tokens.glassSurface,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          media.type == MediaType.movie
+                              ? l10n.mediaTypeMovie
+                              : l10n.mediaTypeSeries,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
                   if (ratio != null && ratio > 0)
                     Positioned(
                       left: 0,

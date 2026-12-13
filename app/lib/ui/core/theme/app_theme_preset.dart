@@ -24,7 +24,19 @@ enum AppThemePreset {
   }
 }
 
-/// Preset-specific design tokens exposed through [ThemeData.extension].
+/// Card presentation format driven by the active [AppThemePreset].
+enum CatalogCardLayout {
+  /// Classic 2:3 vertical posters.
+  poster,
+
+  /// Wide 16:9 backdrop cards (Infuse / MUBI style).
+  landscape,
+
+  /// 16:9 backdrop cards for Continue Watching and 2:3 posters for catalog rows.
+  mixedContinueLandscape,
+}
+
+/// Preset-specific design & layout tokens exposed through [ThemeData.extension].
 final class CinematexThemeTokens extends ThemeExtension<CinematexThemeTokens> {
   const CinematexThemeTokens({
     required this.preset,
@@ -35,6 +47,16 @@ final class CinematexThemeTokens extends ThemeExtension<CinematexThemeTokens> {
     required this.glassSurface,
     required this.progressTrackColor,
     required this.progressFillColor,
+    required this.cardLayout,
+    required this.heroHeight,
+    required this.heroFullBleed,
+    required this.heroCentered,
+    required this.heroShowPosterThumb,
+    required this.sectionSpacing,
+    required this.sectionHeaderUppercase,
+    required this.showSectionCounts,
+    required this.showRailDivider,
+    required this.railExtendedBreakpoint,
   });
 
   final AppThemePreset preset;
@@ -45,6 +67,35 @@ final class CinematexThemeTokens extends ThemeExtension<CinematexThemeTokens> {
   final Color glassSurface;
   final Color progressTrackColor;
   final Color progressFillColor;
+
+  /// Global layout properties that differentiate each theme preset structurally.
+  final CatalogCardLayout cardLayout;
+  final double heroHeight;
+  final bool heroFullBleed;
+  final bool heroCentered;
+  final bool heroShowPosterThumb;
+  final double sectionSpacing;
+  final bool sectionHeaderUppercase;
+  final bool showSectionCounts;
+  final bool showRailDivider;
+  final double railExtendedBreakpoint;
+
+  /// Whether cards should render as 16:9 landscape for the given context.
+  bool useLandscapeCards({bool isContinueWatching = false}) {
+    return switch (cardLayout) {
+      CatalogCardLayout.poster => false,
+      CatalogCardLayout.landscape => true,
+      CatalogCardLayout.mixedContinueLandscape => isContinueWatching,
+    };
+  }
+
+  /// Recommended card width matching the active [cardLayout].
+  double cardWidth({bool isContinueWatching = false}) {
+    if (useLandscapeCards(isContinueWatching: isContinueWatching)) {
+      return preset == AppThemePreset.mubi ? 280 : 260;
+    }
+    return preset == AppThemePreset.plex ? 150 : 156;
+  }
 
   /// Retrieves [CinematexThemeTokens] from the current [ThemeData].
   static CinematexThemeTokens of(BuildContext context) {
@@ -62,6 +113,16 @@ final class CinematexThemeTokens extends ThemeExtension<CinematexThemeTokens> {
     Color? glassSurface,
     Color? progressTrackColor,
     Color? progressFillColor,
+    CatalogCardLayout? cardLayout,
+    double? heroHeight,
+    bool? heroFullBleed,
+    bool? heroCentered,
+    bool? heroShowPosterThumb,
+    double? sectionSpacing,
+    bool? sectionHeaderUppercase,
+    bool? showSectionCounts,
+    bool? showRailDivider,
+    double? railExtendedBreakpoint,
   }) {
     return CinematexThemeTokens(
       preset: preset ?? this.preset,
@@ -72,6 +133,18 @@ final class CinematexThemeTokens extends ThemeExtension<CinematexThemeTokens> {
       glassSurface: glassSurface ?? this.glassSurface,
       progressTrackColor: progressTrackColor ?? this.progressTrackColor,
       progressFillColor: progressFillColor ?? this.progressFillColor,
+      cardLayout: cardLayout ?? this.cardLayout,
+      heroHeight: heroHeight ?? this.heroHeight,
+      heroFullBleed: heroFullBleed ?? this.heroFullBleed,
+      heroCentered: heroCentered ?? this.heroCentered,
+      heroShowPosterThumb: heroShowPosterThumb ?? this.heroShowPosterThumb,
+      sectionSpacing: sectionSpacing ?? this.sectionSpacing,
+      sectionHeaderUppercase:
+          sectionHeaderUppercase ?? this.sectionHeaderUppercase,
+      showSectionCounts: showSectionCounts ?? this.showSectionCounts,
+      showRailDivider: showRailDivider ?? this.showRailDivider,
+      railExtendedBreakpoint:
+          railExtendedBreakpoint ?? this.railExtendedBreakpoint,
     );
   }
 
@@ -96,6 +169,23 @@ final class CinematexThemeTokens extends ThemeExtension<CinematexThemeTokens> {
       progressFillColor:
           Color.lerp(progressFillColor, other.progressFillColor, t) ??
           progressFillColor,
+      cardLayout: t < 0.5 ? cardLayout : other.cardLayout,
+      heroHeight: lerpDouble(heroHeight, other.heroHeight, t) ?? heroHeight,
+      heroFullBleed: t < 0.5 ? heroFullBleed : other.heroFullBleed,
+      heroCentered: t < 0.5 ? heroCentered : other.heroCentered,
+      heroShowPosterThumb: t < 0.5
+          ? heroShowPosterThumb
+          : other.heroShowPosterThumb,
+      sectionSpacing:
+          lerpDouble(sectionSpacing, other.sectionSpacing, t) ?? sectionSpacing,
+      sectionHeaderUppercase: t < 0.5
+          ? sectionHeaderUppercase
+          : other.sectionHeaderUppercase,
+      showSectionCounts: t < 0.5 ? showSectionCounts : other.showSectionCounts,
+      showRailDivider: t < 0.5 ? showRailDivider : other.showRailDivider,
+      railExtendedBreakpoint:
+          lerpDouble(railExtendedBreakpoint, other.railExtendedBreakpoint, t) ??
+          railExtendedBreakpoint,
     );
   }
 }
@@ -156,6 +246,16 @@ CinematexThemeTokens _tokensFor(AppThemePreset preset) {
       glassSurface: Color(0xB818181C),
       progressTrackColor: Color(0x4DFFFFFF),
       progressFillColor: Color(0xFFFFFFFF),
+      cardLayout: CatalogCardLayout.landscape,
+      heroHeight: 320,
+      heroFullBleed: false,
+      heroCentered: true,
+      heroShowPosterThumb: false,
+      sectionSpacing: 28,
+      sectionHeaderUppercase: false,
+      showSectionCounts: false,
+      showRailDivider: false,
+      railExtendedBreakpoint: 1280,
     ),
     AppThemePreset.netflix => const CinematexThemeTokens(
       preset: AppThemePreset.netflix,
@@ -166,6 +266,16 @@ CinematexThemeTokens _tokensFor(AppThemePreset preset) {
       glassSurface: Color(0xCC141419),
       progressTrackColor: Color(0x4DFFFFFF),
       progressFillColor: Color(0xFFE50914),
+      cardLayout: CatalogCardLayout.poster,
+      heroHeight: 300,
+      heroFullBleed: true,
+      heroCentered: false,
+      heroShowPosterThumb: false,
+      sectionSpacing: 20,
+      sectionHeaderUppercase: false,
+      showSectionCounts: false,
+      showRailDivider: false,
+      railExtendedBreakpoint: 1280,
     ),
     AppThemePreset.plex => const CinematexThemeTokens(
       preset: AppThemePreset.plex,
@@ -176,6 +286,16 @@ CinematexThemeTokens _tokensFor(AppThemePreset preset) {
       glassSurface: Color(0xCC1E2228),
       progressTrackColor: Color(0x4DFFFFFF),
       progressFillColor: Color(0xFFE5A00D),
+      cardLayout: CatalogCardLayout.poster,
+      heroHeight: 220,
+      heroFullBleed: false,
+      heroCentered: false,
+      heroShowPosterThumb: true,
+      sectionSpacing: 24,
+      sectionHeaderUppercase: false,
+      showSectionCounts: true,
+      showRailDivider: true,
+      railExtendedBreakpoint: 880,
     ),
     AppThemePreset.mubi => const CinematexThemeTokens(
       preset: AppThemePreset.mubi,
@@ -186,6 +306,16 @@ CinematexThemeTokens _tokensFor(AppThemePreset preset) {
       glassSurface: Color(0xD9111216),
       progressTrackColor: Color(0x40FFFFFF),
       progressFillColor: Color(0xFF00D4AA),
+      cardLayout: CatalogCardLayout.landscape,
+      heroHeight: 280,
+      heroFullBleed: true,
+      heroCentered: false,
+      heroShowPosterThumb: false,
+      sectionSpacing: 32,
+      sectionHeaderUppercase: true,
+      showSectionCounts: false,
+      showRailDivider: true,
+      railExtendedBreakpoint: 1200,
     ),
     AppThemePreset.googleTv => const CinematexThemeTokens(
       preset: AppThemePreset.googleTv,
@@ -196,6 +326,16 @@ CinematexThemeTokens _tokensFor(AppThemePreset preset) {
       glassSurface: Color(0xCC1D2027),
       progressTrackColor: Color(0x4DFFFFFF),
       progressFillColor: Color(0xFF8AB4F8),
+      cardLayout: CatalogCardLayout.mixedContinueLandscape,
+      heroHeight: 250,
+      heroFullBleed: false,
+      heroCentered: false,
+      heroShowPosterThumb: false,
+      sectionSpacing: 24,
+      sectionHeaderUppercase: false,
+      showSectionCounts: false,
+      showRailDivider: false,
+      railExtendedBreakpoint: 1100,
     ),
   };
 }

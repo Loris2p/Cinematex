@@ -218,6 +218,7 @@ class _CatalogScrollView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final tokens = CinematexThemeTokens.of(context);
     final featured = feed.featured;
 
     return ListView(
@@ -232,16 +233,17 @@ class _CatalogScrollView extends StatelessWidget {
             onOpen: () => onTapMedia(featured),
           ),
         if (feed.continueWatching.isNotEmpty) ...[
-          const SizedBox(height: 24),
+          SizedBox(height: tokens.sectionSpacing),
           _MediaCarouselSection(
             title: l10n.sectionContinueWatching,
             items: feed.continueWatching.map((e) => e.media).toList(),
             progressByMediaId: feed.progressByMediaId,
             onTapMedia: onTapMedia,
+            isContinueWatching: true,
           ),
         ],
         if (feed.movies.isNotEmpty) ...[
-          const SizedBox(height: 24),
+          SizedBox(height: tokens.sectionSpacing),
           _MediaCarouselSection(
             title: l10n.sectionMovies,
             items: feed.movies,
@@ -250,7 +252,7 @@ class _CatalogScrollView extends StatelessWidget {
           ),
         ],
         if (feed.series.isNotEmpty) ...[
-          const SizedBox(height: 24),
+          SizedBox(height: tokens.sectionSpacing),
           _MediaCarouselSection(
             title: l10n.sectionSeries,
             items: feed.series,
@@ -282,54 +284,125 @@ class _HeroBanner extends StatelessWidget {
     final hasBackdrop =
         media.backdropUrl.startsWith('http://') ||
         media.backdropUrl.startsWith('https://');
+    final hasPoster =
+        media.posterUrl.startsWith('http://') ||
+        media.posterUrl.startsWith('https://');
     final canResume =
         progress != null && !progress!.completed && progress!.positionSec > 0;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(tokens.cardRadius),
-        child: SizedBox(
-          height: 320,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (hasBackdrop)
-                CachedNetworkImage(
-                  imageUrl: media.backdropUrl,
-                  fit: BoxFit.cover,
-                  placeholder: (_, _) =>
-                      Container(color: theme.colorScheme.surfaceContainerHigh),
-                  errorWidget: (_, _, _) =>
-                      Container(color: theme.colorScheme.surfaceContainerHigh),
-                )
-              else
-                Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        theme.colorScheme.primary.withValues(alpha: 0.25),
-                        theme.colorScheme.surfaceContainerHigh,
-                      ],
-                    ),
-                  ),
-                ),
-              DecoratedBox(
+    final heroContent = Column(
+      crossAxisAlignment: tokens.heroCentered
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: tokens.glassSurface,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text(
+            media.type == MediaType.movie
+                ? l10n.mediaTypeMovie
+                : l10n.mediaTypeSeries,
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.6,
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          media.title,
+          style: theme.textTheme.headlineMedium?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
+          textAlign: tokens.heroCentered ? TextAlign.center : TextAlign.start,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        if (media.overview.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            media.overview,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.85),
+            ),
+            textAlign: tokens.heroCentered ? TextAlign.center : TextAlign.start,
+            maxLines: tokens.heroHeight <= 240 ? 2 : 3,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+        const SizedBox(height: 14),
+        Wrap(
+          alignment: tokens.heroCentered
+              ? WrapAlignment.center
+              : WrapAlignment.start,
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            FilledButton.icon(
+              onPressed: onOpen,
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: Text(canResume ? l10n.resumeButton : l10n.playButton),
+            ),
+            OutlinedButton.icon(
+              onPressed: onOpen,
+              icon: const Icon(Icons.info_outline_rounded),
+              label: Text(l10n.detailsButton),
+            ),
+          ],
+        ),
+      ],
+    );
+
+    final banner = ClipRRect(
+      borderRadius: BorderRadius.circular(
+        tokens.heroFullBleed ? 0 : tokens.cardRadius,
+      ),
+      child: SizedBox(
+        height: tokens.heroHeight,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (hasBackdrop)
+              CachedNetworkImage(
+                imageUrl: media.backdropUrl,
+                fit: BoxFit.cover,
+                placeholder: (_, _) =>
+                    Container(color: theme.colorScheme.surfaceContainerHigh),
+                errorWidget: (_, _, _) =>
+                    Container(color: theme.colorScheme.surfaceContainerHigh),
+              )
+            else
+              Container(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
                     colors: [
-                      Colors.transparent,
-                      tokens.heroScrimBottom.withValues(alpha: 0.55),
-                      tokens.heroScrimBottom,
+                      theme.colorScheme.primary.withValues(alpha: 0.25),
+                      theme.colorScheme.surfaceContainerHigh,
                     ],
-                    stops: const [0.0, 0.55, 1.0],
                   ),
                 ),
               ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.transparent,
+                    tokens.heroScrimBottom.withValues(alpha: 0.55),
+                    tokens.heroScrimBottom,
+                  ],
+                  stops: const [0.0, 0.52, 1.0],
+                ),
+              ),
+            ),
+            if (!tokens.heroCentered)
               DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -343,84 +416,53 @@ class _HeroBanner extends StatelessWidget {
                   ),
                 ),
               ),
-              Positioned(
-                left: 24,
-                right: 24,
-                bottom: 24,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 560),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: tokens.glassSurface,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          media.type == MediaType.movie
-                              ? l10n.mediaTypeMovie
-                              : l10n.mediaTypeSeries,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.6,
-                          ),
-                        ),
+            Positioned(
+              left: 24,
+              right: 24,
+              bottom: 20,
+              child: tokens.heroCentered
+                  ? Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 620),
+                        child: heroContent,
                       ),
-                      const SizedBox(height: 10),
-                      Text(
-                        media.title,
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      if (media.overview.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          media.overview,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.colorScheme.onSurface.withValues(
-                              alpha: 0.85,
+                    )
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        if (tokens.heroShowPosterThumb && hasPoster) ...[
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(
+                              tokens.cardRadius * 0.75,
+                            ),
+                            child: SizedBox(
+                              width: 108,
+                              height: 162,
+                              child: CachedNetworkImage(
+                                imageUrl: media.posterUrl,
+                                fit: BoxFit.cover,
+                              ),
                             ),
                           ),
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
+                          const SizedBox(width: 20),
+                        ],
+                        Expanded(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 560),
+                            child: heroContent,
+                          ),
                         ),
                       ],
-                      const SizedBox(height: 16),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 8,
-                        children: [
-                          FilledButton.icon(
-                            onPressed: onOpen,
-                            icon: const Icon(Icons.play_arrow_rounded),
-                            label: Text(
-                              canResume ? l10n.resumeButton : l10n.playButton,
-                            ),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: onOpen,
-                            icon: const Icon(Icons.info_outline_rounded),
-                            label: Text(l10n.detailsButton),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
+                    ),
+            ),
+          ],
         ),
       ),
+    );
+
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: tokens.heroFullBleed ? 0 : 20),
+      child: banner,
     );
   }
 }
@@ -431,31 +473,76 @@ class _MediaCarouselSection extends StatelessWidget {
     required this.items,
     required this.progressByMediaId,
     required this.onTapMedia,
+    this.isContinueWatching = false,
   });
 
   final String title;
   final List<Media> items;
   final Map<String, Progress> progressByMediaId;
   final ValueChanged<Media> onTapMedia;
+  final bool isContinueWatching;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = CinematexThemeTokens.of(context);
+    final landscape = tokens.useLandscapeCards(
+      isContinueWatching: isContinueWatching,
+    );
+    final cardWidth = tokens.cardWidth(isContinueWatching: isContinueWatching);
+    final carouselHeight = landscape
+        ? (cardWidth * 9 / 16) + 52
+        : (cardWidth * 3 / 2) + 52;
+    final headerText = tokens.sectionHeaderUppercase
+        ? title.toUpperCase()
+        : title;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Text(
-            title,
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
+          child: Row(
+            children: [
+              Text(
+                headerText,
+                style:
+                    (tokens.sectionHeaderUppercase
+                            ? theme.textTheme.titleMedium
+                            : theme.textTheme.titleLarge)
+                        ?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: tokens.sectionHeaderUppercase
+                              ? 2.0
+                              : null,
+                        ),
+              ),
+              if (tokens.showSectionCounts) ...[
+                const SizedBox(width: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '${items.length}',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
         const SizedBox(height: 12),
         SizedBox(
-          height: 290,
+          height: carouselHeight,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
@@ -469,6 +556,8 @@ class _MediaCarouselSection extends StatelessWidget {
               return MediaPosterCard(
                 media: media,
                 progress: progress,
+                width: cardWidth,
+                landscape: landscape,
                 onTap: () => onTapMedia(media),
               );
             },
@@ -494,6 +583,8 @@ class _SearchResultsGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final tokens = CinematexThemeTokens.of(context);
+    final landscape = tokens.useLandscapeCards();
 
     return CustomScrollView(
       slivers: [
@@ -511,11 +602,11 @@ class _SearchResultsGrid extends StatelessWidget {
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
           sliver: SliverGrid(
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 190,
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: landscape ? 300 : 190,
               mainAxisSpacing: 16,
               crossAxisSpacing: 16,
-              childAspectRatio: 0.57,
+              childAspectRatio: landscape ? 1.38 : 0.57,
             ),
             delegate: SliverChildBuilderDelegate((context, index) {
               final media = results[index];
@@ -526,6 +617,7 @@ class _SearchResultsGrid extends StatelessWidget {
                 media: media,
                 progress: progress,
                 width: double.infinity,
+                landscape: landscape,
                 onTap: () => onTapMedia(media),
               );
             }, childCount: results.length),

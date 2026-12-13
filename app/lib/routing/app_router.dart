@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cinematex_core/cinematex_core.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +11,7 @@ import '../ui/core/widgets/adaptive_scaffold.dart';
 import '../ui/features/auth/view_models/auth_view_model.dart';
 import '../ui/features/auth/views/login_view.dart';
 import '../ui/features/home/views/home_view.dart';
+import '../ui/features/home/views/media_category_view.dart';
 import '../ui/features/media_detail/views/media_detail_view.dart';
 import '../ui/features/player/view_models/player_progress_tracker.dart';
 import '../ui/features/player/views/player_view.dart';
@@ -26,6 +28,8 @@ final class AppRoutes {
   static const String login = '/login';
   static const String profiles = '/profiles';
   static const String home = '/home';
+  static const String movies = '/movies';
+  static const String series = '/series';
   static const String mediaDetail = '/media/:id';
   static const String player = '/player';
   static const String requests = '/requests';
@@ -122,6 +126,24 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: AppRoutes.home,
                 builder: (context, state) => const HomeView(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.movies,
+                builder: (context, state) =>
+                    const MediaCategoryView(type: MediaType.movie),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.series,
+                builder: (context, state) =>
+                    const MediaCategoryView(type: MediaType.series),
               ),
             ],
           ),
@@ -262,6 +284,16 @@ class _AppShell extends ConsumerWidget {
             label: l10n.navHome,
             icon: Icons.home_outlined,
             selectedIcon: Icons.home_rounded,
+          ),
+          AdaptiveDestination(
+            label: l10n.navMovies,
+            icon: Icons.movie_outlined,
+            selectedIcon: Icons.movie_rounded,
+          ),
+          AdaptiveDestination(
+            label: l10n.navSeries,
+            icon: Icons.tv_outlined,
+            selectedIcon: Icons.tv_rounded,
           ),
           AdaptiveDestination(
             label: l10n.navRequests,

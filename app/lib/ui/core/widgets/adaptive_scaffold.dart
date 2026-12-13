@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/app_theme_preset.dart';
+
 /// Destination descriptor for [AdaptiveScaffold].
 final class AdaptiveDestination {
   const AdaptiveDestination({
@@ -93,7 +95,8 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
           );
         }
 
-        final extended = width >= AdaptiveScaffold.extendedRailBreakpoint;
+        final tokens = CinematexThemeTokens.of(context);
+        final extended = width >= tokens.railExtendedBreakpoint;
         return Scaffold(
           body: SafeArea(
             child: Row(
@@ -131,7 +134,8 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
                     ),
                   ),
                 ),
-                const VerticalDivider(width: 1, thickness: 1),
+                if (tokens.showRailDivider)
+                  const VerticalDivider(width: 1, thickness: 1),
                 Expanded(
                   child: FocusScope(
                     node: _bodyFocusNode,
