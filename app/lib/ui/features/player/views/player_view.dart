@@ -852,34 +852,6 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
                                             overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
-                                        IconButton(
-                                          tooltip: l10n.audioTracksTitle,
-                                          onPressed: () =>
-                                              unawaited(_showAudioPicker()),
-                                          icon: const Icon(
-                                            Icons.audiotrack_rounded,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                        IconButton(
-                                          tooltip: l10n.subtitleTracksTitle,
-                                          onPressed: () =>
-                                              unawaited(_showSubtitlePicker()),
-                                          icon: const Icon(
-                                            Icons.subtitles_outlined,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                        if (_backend.supportsHdrMode)
-                                          IconButton(
-                                            tooltip: l10n.hdrModeTitle,
-                                            onPressed: () =>
-                                                unawaited(_showHdrPicker()),
-                                            icon: const Icon(
-                                              Icons.hdr_on_rounded,
-                                              color: Colors.white,
-                                            ),
-                                          ),
                                       ],
                                     ),
                                   ),
@@ -894,19 +866,7 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
                                     child: Column(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Shortcuts(
-                                          shortcuts: const <ShortcutActivator, Intent>{
-                                            SingleActivator(
-                                              LogicalKeyboardKey.arrowUp,
-                                            ): DirectionalFocusIntent(
-                                              TraversalDirection.up,
-                                            ),
-                                            SingleActivator(
-                                              LogicalKeyboardKey.arrowDown,
-                                            ): DirectionalFocusIntent(
-                                              TraversalDirection.down,
-                                            ),
-                                          },
+                                        ExcludeFocus(
                                           child: Slider(
                                             value: durationMs > 0
                                                 ? positionMs / durationMs
@@ -994,6 +954,35 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
                                                   ),
                                             ),
                                             const Spacer(),
+                                            IconButton(
+                                              tooltip: l10n.audioTracksTitle,
+                                              onPressed: () =>
+                                                  unawaited(_showAudioPicker()),
+                                              icon: const Icon(
+                                                Icons.audiotrack_rounded,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                            IconButton(
+                                              tooltip: l10n.subtitleTracksTitle,
+                                              onPressed: () => unawaited(
+                                                _showSubtitlePicker(),
+                                              ),
+                                              icon: const Icon(
+                                                Icons.subtitles_outlined,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                            if (_backend.supportsHdrMode)
+                                              IconButton(
+                                                tooltip: l10n.hdrModeTitle,
+                                                onPressed: () =>
+                                                    unawaited(_showHdrPicker()),
+                                                icon: const Icon(
+                                                  Icons.hdr_on_rounded,
+                                                  color: Colors.white,
+                                                ),
+                                              ),
                                             IconButton(
                                               onPressed: _toggleMute,
                                               icon: Icon(

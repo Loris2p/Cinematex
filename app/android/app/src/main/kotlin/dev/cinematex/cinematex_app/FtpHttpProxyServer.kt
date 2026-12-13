@@ -10,7 +10,6 @@ import java.io.OutputStreamWriter
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
@@ -116,6 +115,15 @@ class FtpHttpProxyServer {
                 streamFromFtp(ftpUrl, method, rangeHeader, out)
             } catch (e: IOException) {
                 Log.w("CinematexFtpProxy", "Stream error: ${e.message}")
+            } catch (e: Exception) {
+                Log.e("CinematexFtpProxy", "Unexpected proxy error", e)
+                try {
+                    out.write(
+                        "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n".toByteArray(),
+                    )
+                    out.flush()
+                } catch (_: IOException) {
+                }
             }
         }
     }
@@ -189,26 +197,67 @@ class FtpHttpProxyServer {
     )
 
     private fun parseFtpUri(rawUrl: String): FtpTarget {
-        val uri = URI(rawUrl)
-        val host = uri.host ?: throw IOException("Missing FTP host")
-        val port = if (uri.port > 0) uri.port else 21
-        val userInfo = uri.rawUserInfo
+        if (!rawUrl.startsWith("ftp://", ignoreCase = true)) {
+            throw IOException("Unsupported scheme: $rawUrl")
+        }
+        val withoutScheme = rawUrl.substring(6)
+        val slashIdx = withoutScheme.indexOf('/')
+        val authority = if (slashIdx >= 0) withoutScheme.substring(0, slashIdx) else withoutScheme
+        val rawPath = if (slashIdx >= 0) withoutScheme.substring(slashIdx) else "/"
+
+        val atIdx = authority.lastIndexOf('@')
+        val userInfo = if (atIdx >= 0) authority.substring(0, atIdx) else null
+        val hostPort = if (atIdx >= 0) authority.substring(atIdx + 1) else authority
+
         val (user, pass) = if (!userInfo.isNullOrEmpty()) {
-            val idx = userInfo.indexOf(':')
-            if (idx >= 0) {
-                decode(userInfo.substring(0, idx)) to decode(userInfo.substring(idx + 1))
+            val colonIdx = userInfo.indexOf(':')
+            if (colonIdx >= 0) {
+                decode(userInfo.substring(0, colonIdx)) to decode(userInfo.substring(colonIdx + 1))
             } else {
                 decode(userInfo) to ""
             }
         } else {
             "anonymous" to "anonymous@"
         }
-        val remotePath = decode(uri.rawPath ?: "/")
+
+        val (host, port) = parseHostPort(hostPort)
+        if (host.isEmpty()) throw IOException("Missing FTP host")
+        val remotePath = decode(rawPath)
         return FtpTarget(host, port, user, pass, remotePath)
     }
 
-    private fun decode(value: String): String =
-        URLDecoder.decode(value.replace("+", "%2B"), StandardCharsets.UTF_8.name())
+    private fun parseHostPort(hostPort: String): Pair<String, Int> {
+        if (hostPort.startsWith("[")) {
+            val endBracket = hostPort.indexOf(']')
+            if (endBracket > 0) {
+                val host = hostPort.substring(1, endBracket)
+                val portPart = hostPort.substring(endBracket + 1)
+                val port = if (portPart.startsWith(":")) {
+                    portPart.substring(1).toIntOrNull() ?: 21
+                } else {
+                    21
+                }
+                return host to port
+            }
+        }
+        val colonIdx = hostPort.lastIndexOf(':')
+        return if (colonIdx > 0) {
+            val host = hostPort.substring(0, colonIdx)
+            val port = hostPort.substring(colonIdx + 1).toIntOrNull() ?: 21
+            host to port
+        } else {
+            hostPort to 21
+        }
+    }
+
+    private fun decode(value: String): String {
+        if (!value.contains('%')) return value
+        return try {
+            URLDecoder.decode(value.replace("+", "%2B"), StandardCharsets.UTF_8.name())
+        } catch (_: IllegalArgumentException) {
+            value
+        }
+    }
 
     private fun parseRange(header: String?, totalSize: Long): Triple<Long, Long, Boolean> {
         if (header == null || !header.startsWith("bytes=", ignoreCase = true)) {
