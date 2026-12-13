@@ -26,8 +26,19 @@ final class PlayerProgressTracker {
   /// Periodic Firestore progress save interval (preserves Spark free quota).
   static const Duration saveInterval = Duration(seconds: 20);
 
-  /// Ratio at which an item is considered watched (`92%`).
-  static const double completionThreshold = 0.92;
+  /// Ratio at which an item is considered watched (`95%`).
+  static const double completionThreshold = 0.95;
+
+  /// Remaining seconds before end of playback to show the next-episode prompt
+  /// for standard-length videos (`>= 120s`).
+  static const int nextEpisodeRemainingSec = 45;
+
+  /// Minimum duration in seconds to use [nextEpisodeRemainingSec] instead of
+  /// [nextEpisodeShortVideoThreshold].
+  static const int nextEpisodeMinDurationSec = 120;
+
+  /// Ratio at which the next-episode prompt appears for short videos (`97%`).
+  static const double nextEpisodeShortVideoThreshold = 0.97;
 
   /// Returns `true` when playback has reached [completionThreshold].
   static bool isCompleted({
@@ -36,6 +47,19 @@ final class PlayerProgressTracker {
   }) {
     if (durationSec <= 0 || positionSec <= 0) return false;
     return (positionSec / durationSec) >= completionThreshold;
+  }
+
+  /// Returns `true` when playback is close enough to the end to offer the
+  /// next-episode prompt (last 45s for standard videos, >= 97% for short ones).
+  static bool shouldShowNextEpisodePrompt({
+    required int positionSec,
+    required int durationSec,
+  }) {
+    if (durationSec <= 0 || positionSec <= 0) return false;
+    if (durationSec >= nextEpisodeMinDurationSec) {
+      return (durationSec - positionSec) <= nextEpisodeRemainingSec;
+    }
+    return (positionSec / durationSec) >= nextEpisodeShortVideoThreshold;
   }
 
   /// Finds the next episode after [currentEpisode] in sorted [episodes].

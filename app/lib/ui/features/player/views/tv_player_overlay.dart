@@ -1006,40 +1006,36 @@ class _TvActionPill extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    return AnimatedScale(
-      scale: focused ? 1.06 : 1.0,
+    return AnimatedContainer(
       duration: const Duration(milliseconds: 110),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 110),
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-        decoration: BoxDecoration(
-          color: focused
-              ? colorScheme.primary
-              : Colors.white.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(
-            color: focused ? Colors.white : Colors.white.withValues(alpha: 0.2),
-            width: focused ? 2 : 1,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      decoration: BoxDecoration(
+        color: focused
+            ? colorScheme.primary
+            : Colors.white.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(
+          color: focused ? Colors.white : Colors.white.withValues(alpha: 0.2),
+          width: 2,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            icon,
+            size: 22,
+            color: focused ? colorScheme.onPrimary : Colors.white,
           ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 22,
+          const SizedBox(width: 8),
+          Text(
+            label,
+            style: theme.textTheme.labelLarge?.copyWith(
               color: focused ? colorScheme.onPrimary : Colors.white,
+              fontWeight: FontWeight.w600,
             ),
-            const SizedBox(width: 8),
-            Text(
-              label,
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: focused ? colorScheme.onPrimary : Colors.white,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1079,7 +1075,7 @@ class _TvPromptChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
           color: focused ? Colors.white : Colors.white.withValues(alpha: 0.3),
-          width: focused ? 2 : 1,
+          width: 2,
         ),
       ),
       child: Row(

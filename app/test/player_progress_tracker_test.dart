@@ -5,21 +5,62 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('PlayerProgressTracker', () {
-    test('detects completion at >= 92%', () {
+    test('detects completion at >= 95%', () {
       expect(
         PlayerProgressTracker.isCompleted(positionSec: 0, durationSec: 1000),
         isFalse,
       );
       expect(
-        PlayerProgressTracker.isCompleted(positionSec: 919, durationSec: 1000),
+        PlayerProgressTracker.isCompleted(positionSec: 949, durationSec: 1000),
         isFalse,
       );
       expect(
-        PlayerProgressTracker.isCompleted(positionSec: 920, durationSec: 1000),
+        PlayerProgressTracker.isCompleted(positionSec: 950, durationSec: 1000),
         isTrue,
       );
       expect(
         PlayerProgressTracker.isCompleted(positionSec: 500, durationSec: 0),
+        isFalse,
+      );
+    });
+
+    test('shows next-episode prompt only near the end', () {
+      // Standard-length video (45 min = 2700s): last 45s only.
+      expect(
+        PlayerProgressTracker.shouldShowNextEpisodePrompt(
+          positionSec: 2654,
+          durationSec: 2700,
+        ),
+        isFalse,
+      );
+      expect(
+        PlayerProgressTracker.shouldShowNextEpisodePrompt(
+          positionSec: 2655,
+          durationSec: 2700,
+        ),
+        isTrue,
+      );
+      // Short video (< 120s): >= 97%.
+      expect(
+        PlayerProgressTracker.shouldShowNextEpisodePrompt(
+          positionSec: 96,
+          durationSec: 100,
+        ),
+        isFalse,
+      );
+      expect(
+        PlayerProgressTracker.shouldShowNextEpisodePrompt(
+          positionSec: 97,
+          durationSec: 100,
+        ),
+        isTrue,
+      );
+      // Guard against invalid/zero duration.
+      expect(
+        PlayerProgressTracker.shouldShowNextEpisodePrompt(
+          positionSec: 100,
+          durationSec: 0,
+        ),
         isFalse,
       );
     });

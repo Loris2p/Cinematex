@@ -150,7 +150,7 @@ class _MediaDetailBody extends StatelessWidget {
       slivers: [
         SliverToBoxAdapter(
           child: SizedBox(
-            height: 300,
+            height: 160,
             child: Stack(
               fit: StackFit.expand,
               children: [
