@@ -1,0 +1,78 @@
+import 'dart:io';
+
+import 'package:cinematex_app/ui/features/player/view_models/playback_error.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('classifyPlaybackError', () {
+    test('classifies missing_file sentinel', () {
+      final info = classifyPlaybackError('missing_file');
+      expect(info.kind, PlaybackErrorKind.missingFile);
+      expect(info.host, isNull);
+    });
+
+    test('classifies mpv ffmpeg TCP timeout and extracts host', () {
+      final info = classifyPlaybackError(
+        "tcp: Connection to tcp://mafreebox.freebox.fr:21 failed: Connexion terminée par expiration du délai d'attente",
+      );
+      expect(info.kind, PlaybackErrorKind.networkUnreachable);
+      expect(info.host, 'mafreebox.freebox.fr');
+    });
+
+    test('classifies mpv FTP open failure with fallback host', () {
+      final info = classifyPlaybackError(
+        'ftp: FTP open failed',
+        fallbackHost: 'mafreebox.freebox.fr',
+      );
+      expect(info.kind, PlaybackErrorKind.networkUnreachable);
+      expect(info.host, 'mafreebox.freebox.fr');
+    });
+
+    test('classifies Media3 HTTP 502 / IO errors as networkUnreachable', () {
+      final info = classifyPlaybackError(
+        'ERROR_CODE_IO_BAD_HTTP_STATUS',
+        fallbackHost: '192.168.1.254',
+      );
+      expect(info.kind, PlaybackErrorKind.networkUnreachable);
+      expect(info.host, '192.168.1.254');
+    });
+
+    test('classifies unknown codec or demuxer error as generic', () {
+      final info = classifyPlaybackError('Unsupported video codec');
+      expect(info.kind, PlaybackErrorKind.generic);
+      expect(info.details, 'Unsupported video codec');
+    });
+  });
+
+  group('probeFtpReachability', () {
+    test('returns null when FTP TCP port is reachable', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+
+      final result = await probeFtpReachability(
+        'ftp://127.0.0.1:${server.port}/Freebox/movie.mkv',
+        timeout: const Duration(seconds: 2),
+      );
+      expect(result, isNull);
+    });
+
+    test('returns networkUnreachable when FTP TCP port is closed', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final unusedPort = server.port;
+      await server.close();
+
+      final result = await probeFtpReachability(
+        'ftp://127.0.0.1:$unusedPort/Freebox/movie.mkv',
+        timeout: const Duration(seconds: 2),
+      );
+      expect(result, isNotNull);
+      expect(result!.kind, PlaybackErrorKind.networkUnreachable);
+      expect(result.host, '127.0.0.1');
+    });
+
+    test('skips non-FTP URIs', () async {
+      final result = await probeFtpReachability('file:///tmp/video.mkv');
+      expect(result, isNull);
+    });
+  });
+}

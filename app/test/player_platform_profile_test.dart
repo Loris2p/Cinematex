@@ -54,6 +54,7 @@ void main() {
         );
 
         expect(props['hwdec'], 'vaapi,auto');
+        expect(props['network-timeout'], '10');
         expect(props['scale'], 'spline36');
         expect(props['dither-depth'], 'auto');
         expect(props['deband'], 'yes');

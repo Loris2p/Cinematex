@@ -8,6 +8,7 @@ import java.io.IOException
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
@@ -111,18 +112,30 @@ class FtpHttpProxyServer {
                 return
             }
 
+            var headersSent = false
             try {
-                streamFromFtp(ftpUrl, method, rangeHeader, out)
+                streamFromFtp(ftpUrl, method, rangeHeader, out) { headersSent = true }
             } catch (e: IOException) {
                 Log.w("CinematexFtpProxy", "Stream error: ${e.message}")
+                if (!headersSent) {
+                    try {
+                        out.write(
+                            "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray(),
+                        )
+                        out.flush()
+                    } catch (_: IOException) {
+                    }
+                }
             } catch (e: Exception) {
                 Log.e("CinematexFtpProxy", "Unexpected proxy error", e)
-                try {
-                    out.write(
-                        "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n".toByteArray(),
-                    )
-                    out.flush()
-                } catch (_: IOException) {
+                if (!headersSent) {
+                    try {
+                        out.write(
+                            "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray(),
+                        )
+                        out.flush()
+                    } catch (_: IOException) {
+                    }
                 }
             }
         }
@@ -133,6 +146,7 @@ class FtpHttpProxyServer {
         method: String,
         rangeHeader: String?,
         httpOut: java.io.OutputStream,
+        onHeadersSent: () -> Unit,
     ) {
         val parsed = parseFtpUri(ftpUrl)
         FtpConnection(parsed.host, parsed.port).use { ftp ->
@@ -149,6 +163,7 @@ class FtpHttpProxyServer {
                 }
                 httpOut.write(headers.toByteArray(StandardCharsets.US_ASCII))
                 httpOut.flush()
+                onHeadersSent()
                 return
             }
 
@@ -167,6 +182,7 @@ class FtpHttpProxyServer {
             }
             httpOut.write(headers.toByteArray(StandardCharsets.US_ASCII))
             httpOut.flush()
+            onHeadersSent()
 
             if (method == "HEAD") return
 
@@ -299,7 +315,10 @@ class FtpHttpProxyServer {
     }
 
     private class FtpConnection(host: String, port: Int) : AutoCloseable {
-        private val control = Socket(host, port).apply { soTimeout = 15_000 }
+        private val control = Socket().apply {
+            connect(InetSocketAddress(host, port), 5_000)
+            soTimeout = 15_000
+        }
         private val reader = BufferedReader(
             InputStreamReader(control.getInputStream(), StandardCharsets.UTF_8),
         )
@@ -337,7 +356,10 @@ class FtpHttpProxyServer {
             val (code, msg) = readResponse()
             if (code != 227) throw IOException("FTP PASV failed: $code $msg")
             val (dataHost, dataPort) = parsePasv(msg)
-            val dataSocket = Socket(dataHost, dataPort).apply { soTimeout = 30_000 }
+            val dataSocket = Socket().apply {
+                connect(InetSocketAddress(dataHost, dataPort), 5_000)
+                soTimeout = 30_000
+            }
             try {
                 if (offset > 0) {
                     send("REST $offset")

@@ -78,6 +78,8 @@
   "fullscreenEnter": "Fullscreen",
   "fullscreenExit": "Exit fullscreen",
   "playbackError": "Playback error: {details}",
+  "playbackNetworkUnreachableTitle": "Freebox server unreachable",
+  "playbackNetworkUnreachableHint": "Unable to reach {host}. Make sure you are connected to your local network (Wi-Fi / Ethernet) and that your FTP settings are correct.",
   "requestNewTitle": "Request a programme",
   "requestSearchHint": "Search TMDB or enter a title...",
   "requestSearchButton": "Search",

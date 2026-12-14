@@ -44,6 +44,8 @@ final class PlayerPlatformProfile {
     final properties = <String, String>{
       // Allow local Freebox `ftp://` URLs through libmpv's playlist loader.
       'load-unsafe-playlists': 'yes',
+      // Fail fast on unreachable LAN / FTP sockets instead of OS ~2 min TCP SYN timeout.
+      'network-timeout': '10',
       // Generous RAM-only cache / readahead for smooth local FTP streaming (incl. 4K HEVC).
       'cache': 'yes',
       'cache-on-disk': 'no',

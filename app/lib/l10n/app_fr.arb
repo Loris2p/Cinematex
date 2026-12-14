@@ -141,6 +141,15 @@
       }
     }
   },
+  "playbackNetworkUnreachableTitle": "Serveur Freebox inaccessible",
+  "playbackNetworkUnreachableHint": "Impossible de joindre {host}. Vérifiez que vous êtes connecté au réseau local (Wi-Fi / Ethernet) et que la configuration FTP est correcte.",
+  "@playbackNetworkUnreachableHint": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
   "requestNewTitle": "Demander un programme",
   "requestSearchHint": "Rechercher un titre sur TMDB ou saisir un nom...",
   "requestSearchButton": "Rechercher",

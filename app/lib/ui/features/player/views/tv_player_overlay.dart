@@ -9,6 +9,7 @@ import '../../../../l10n/generated/app_localizations.dart';
 import '../../../core/platform/tv_text_input.dart';
 import '../../media_detail/view_models/media_detail_view_model.dart';
 import '../backends/video_player_backend.dart';
+import '../view_models/playback_error.dart';
 import '../view_models/tv_player_state.dart';
 
 /// Dedicated Android TV player overlay driven by [TvPlayerUiState] and
@@ -34,6 +35,7 @@ class TvPlayerOverlay extends StatefulWidget {
     required this.supportsHdrMode,
     required this.hdrMode,
     required this.playbackError,
+    required this.onRetry,
     required this.onTogglePlayPause,
     required this.onSeek,
     required this.onPlayEpisode,
@@ -62,8 +64,9 @@ class TvPlayerOverlay extends StatefulWidget {
   final String selectedSubtitleId;
   final bool supportsHdrMode;
   final HdrDisplayMode hdrMode;
-  final String? playbackError;
+  final PlaybackErrorInfo? playbackError;
 
+  final VoidCallback onRetry;
   final VoidCallback onTogglePlayPause;
   final ValueChanged<Duration> onSeek;
   final ValueChanged<Episode> onPlayEpisode;
@@ -86,6 +89,7 @@ class _TvPlayerOverlayState extends State<TvPlayerOverlay> {
   Timer? _autoHideTimer;
   Timer? _seekDebounceTimer;
   bool _nativePromptOpen = false;
+  int _errorButtonIndex = 0;
 
   final ScrollController _panelScrollController = ScrollController();
 
@@ -112,6 +116,9 @@ class _TvPlayerOverlayState extends State<TvPlayerOverlay> {
   @override
   void didUpdateWidget(covariant TvPlayerOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.playbackError == null && widget.playbackError != null) {
+      _errorButtonIndex = 0;
+    }
     if (!oldWidget.isPlaying && widget.isPlaying) {
       _scheduleAutoHide();
     } else if (oldWidget.isPlaying && !widget.isPlaying) {
@@ -209,10 +216,25 @@ class _TvPlayerOverlayState extends State<TvPlayerOverlay> {
   bool _onHardwareKey(KeyEvent event) {
     if (!mounted || _nativePromptOpen) return false;
     if (widget.playbackError != null) {
-      if (event is KeyDownEvent &&
-          (event.logicalKey == LogicalKeyboardKey.select ||
-              event.logicalKey == LogicalKeyboardKey.enter ||
-              event.logicalKey == LogicalKeyboardKey.escape)) {
+      if (event is! KeyDownEvent) return false;
+      final canRetry =
+          widget.playbackError!.kind != PlaybackErrorKind.missingFile;
+      final key = event.logicalKey;
+      if (canRetry &&
+          (key == LogicalKeyboardKey.arrowLeft ||
+              key == LogicalKeyboardKey.arrowRight)) {
+        setState(() => _errorButtonIndex = _errorButtonIndex == 0 ? 1 : 0);
+        return true;
+      }
+      if (key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter) {
+        if (canRetry && _errorButtonIndex == 0) {
+          widget.onRetry();
+        } else {
+          widget.onExit();
+        }
+        return true;
+      }
+      if (key == LogicalKeyboardKey.escape) {
         widget.onExit();
         return true;
       }
@@ -403,7 +425,8 @@ class _TvPlayerOverlayState extends State<TvPlayerOverlay> {
         : null;
 
     final actions = _actions;
-    final showOverlay = _uiState.isOverlayVisible;
+    final showOverlay =
+        _uiState.isOverlayVisible && widget.playbackError == null;
 
     return PopScope(
       canPop: false,
@@ -416,42 +439,6 @@ class _TvPlayerOverlayState extends State<TvPlayerOverlay> {
         children: [
           if (widget.isBuffering && widget.playbackError == null)
             const Center(child: CircularProgressIndicator()),
-          if (widget.playbackError != null)
-            Center(
-              child: Container(
-                margin: const EdgeInsets.all(32),
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.85),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.error_outline_rounded,
-                      size: 48,
-                      color: colorScheme.error,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      widget.playbackError == 'missing_file'
-                          ? l10n.playbackMissingFile
-                          : l10n.playbackError(widget.playbackError!),
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                        color: Colors.white,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton.tonal(
-                      onPressed: widget.onExit,
-                      child: Text(l10n.backButton),
-                    ),
-                  ],
-                ),
-              ),
-            ),
           if (_uiState.pendingSeekSec != null)
             Center(
               child: Container(
@@ -646,12 +633,118 @@ class _TvPlayerOverlayState extends State<TvPlayerOverlay> {
               ),
             ),
           // Right translucent Side Panel for Episodes / Audio / Subtitles / HDR
-          if (_uiState.isSidePanelOpen)
+          if (_uiState.isSidePanelOpen && widget.playbackError == null)
             Align(
               alignment: Alignment.centerRight,
               child: _buildSidePanel(context, _uiState.sidePanel!, l10n),
             ),
+          if (widget.playbackError != null)
+            _buildErrorOverlay(context, theme, l10n, widget.playbackError!),
         ],
+      ),
+    );
+  }
+
+  Widget _buildErrorOverlay(
+    BuildContext context,
+    ThemeData theme,
+    AppLocalizations l10n,
+    PlaybackErrorInfo error,
+  ) {
+    final colorScheme = theme.colorScheme;
+    final isNetwork = error.kind == PlaybackErrorKind.networkUnreachable;
+    final canRetry = error.kind != PlaybackErrorKind.missingFile;
+    final hostLabel = (error.host != null && error.host!.isNotEmpty)
+        ? error.host!
+        : 'FTP';
+
+    final title = switch (error.kind) {
+      PlaybackErrorKind.networkUnreachable =>
+        l10n.playbackNetworkUnreachableTitle,
+      PlaybackErrorKind.missingFile => l10n.playbackMissingFile,
+      PlaybackErrorKind.generic => l10n.playbackError(error.details ?? ''),
+    };
+
+    final subtitle = switch (error.kind) {
+      PlaybackErrorKind.networkUnreachable =>
+        l10n.playbackNetworkUnreachableHint(hostLabel),
+      PlaybackErrorKind.missingFile => null,
+      PlaybackErrorKind.generic => null,
+    };
+
+    return ColoredBox(
+      color: Colors.black.withValues(alpha: 0.88),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Container(
+            margin: const EdgeInsets.all(32),
+            padding: const EdgeInsets.all(28),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  isNetwork
+                      ? Icons.wifi_off_rounded
+                      : Icons.error_outline_rounded,
+                  size: 52,
+                  color: colorScheme.error,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  title,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    subtitle,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: Colors.white.withValues(alpha: 0.82),
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+                const SizedBox(height: 24),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (canRetry) ...[
+                      GestureDetector(
+                        onTap: widget.onRetry,
+                        child: _TvPromptChip(
+                          icon: Icons.refresh_rounded,
+                          label: l10n.retry,
+                          focused: _errorButtonIndex == 0,
+                          primary: true,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                    ],
+                    GestureDetector(
+                      onTap: widget.onExit,
+                      child: _TvPromptChip(
+                        icon: Icons.arrow_back_rounded,
+                        label: l10n.backButton,
+                        focused: !canRetry || _errorButtonIndex == 1,
+                        primary: false,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

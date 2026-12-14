@@ -15,6 +15,7 @@ import '../../home/view_models/home_view_model.dart';
 import '../../media_detail/view_models/media_detail_view_model.dart';
 import '../../profiles/view_models/profiles_view_model.dart';
 import '../backends/video_player_backend.dart';
+import '../view_models/playback_error.dart';
 import '../view_models/player_progress_tracker.dart';
 import 'tv_player_overlay.dart';
 
@@ -49,7 +50,9 @@ class _PlayerViewState extends ConsumerState<PlayerView>
   bool _nextEpisodeDismissed = false;
   bool _preferredTracksApplied = false;
   bool _exiting = false;
-  String? _playbackError;
+  PlaybackErrorInfo? _playbackError;
+  String? _currentFtpHost;
+  int _playbackAttemptId = 0;
 
   Timer? _saveTimer;
   Timer? _hideControlsTimer;
@@ -173,17 +176,29 @@ class _PlayerViewState extends ConsumerState<PlayerView>
     _subscriptions.add(
       _backend.errorStream.listen((err) {
         if (err.isNotEmpty && mounted) {
-          setState(() => _playbackError = err);
+          setState(() {
+            _playbackError = classifyPlaybackError(
+              err,
+              fallbackHost: _currentFtpHost,
+            );
+            _isBuffering = false;
+            _showControls = false;
+          });
         }
       }),
     );
   }
 
   Future<void> _startPlayback(PlaybackRequest request) async {
+    final attemptId = ++_playbackAttemptId;
     final filePath = request.filePath;
     if (filePath == null || filePath.trim().isEmpty) {
       if (mounted) {
-        setState(() => _playbackError = 'missing_file');
+        setState(() {
+          _playbackError = const PlaybackErrorInfo.missingFile();
+          _isBuffering = false;
+          _showControls = false;
+        });
       }
       return;
     }
@@ -194,17 +209,31 @@ class _PlayerViewState extends ConsumerState<PlayerView>
 
     final ftpBuilder = ref.read(ftpUrlBuilderProvider);
     final url = ftpBuilder.buildUrl(filePath);
+    _currentFtpHost = Uri.tryParse(url)?.host;
 
     _preferredTracksApplied = false;
     if (mounted) {
       setState(() {
         _playbackError = null;
+        _isBuffering = true;
         _position = Duration.zero;
         _duration = Duration.zero;
       });
     }
 
+    final probeError = await probeFtpReachability(url);
+    if (!mounted || attemptId != _playbackAttemptId) return;
+    if (probeError != null) {
+      setState(() {
+        _playbackError = probeError;
+        _isBuffering = false;
+        _showControls = false;
+      });
+      return;
+    }
+
     await _backend.open(url, startPositionSec: request.startPositionSec);
+    if (!mounted || attemptId != _playbackAttemptId) return;
     _scheduleHideControls();
   }
 
@@ -710,6 +739,7 @@ class _PlayerViewState extends ConsumerState<PlayerView>
               supportsHdrMode: _backend.supportsHdrMode,
               hdrMode: hdrMode,
               playbackError: _playbackError,
+              onRetry: () => unawaited(_startPlayback(_currentRequest)),
               onTogglePlayPause: () => unawaited(_backend.playOrPause()),
               onSeek: (pos) => unawaited(_backend.seek(pos)),
               onPlayEpisode: (ep) => unawaited(_playEpisode(ep)),
@@ -742,12 +772,15 @@ class _PlayerViewState extends ConsumerState<PlayerView>
       0,
       durationMs > 0 ? durationMs : 1,
     );
+    final controlsVisible = _showControls && _playbackError == null;
 
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        if (_showControls) {
+        if (_playbackError != null) {
+          unawaited(_exitPlayer());
+        } else if (_showControls) {
           _hideOverlay();
         } else if (_isFullscreen) {
           unawaited(_toggleFullscreen());
@@ -772,7 +805,9 @@ class _PlayerViewState extends ConsumerState<PlayerView>
             unawaited(_toggleFullscreen());
           },
           const SingleActivator(LogicalKeyboardKey.escape): () {
-            if (_isFullscreen) {
+            if (_playbackError != null) {
+              unawaited(_exitPlayer());
+            } else if (_isFullscreen) {
               unawaited(_toggleFullscreen());
             } else if (_showControls) {
               _hideOverlay();
@@ -828,35 +863,6 @@ class _PlayerViewState extends ConsumerState<PlayerView>
                     Center(child: _backend.buildView(context)),
                     if (_isBuffering && _playbackError == null)
                       const Center(child: CircularProgressIndicator()),
-                    if (_playbackError != null)
-                      Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.error_outline_rounded,
-                                size: 48,
-                                color: theme.colorScheme.error,
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                _playbackError == 'missing_file'
-                                    ? l10n.playbackMissingFile
-                                    : l10n.playbackError(_playbackError!),
-                                style: theme.textTheme.bodyLarge,
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 16),
-                              FilledButton.tonal(
-                                onPressed: () => unawaited(_exitPlayer()),
-                                child: Text(l10n.backButton),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
                     if (showNextEpisodePrompt)
                       Positioned(
                         right: 24,
@@ -913,11 +919,11 @@ class _PlayerViewState extends ConsumerState<PlayerView>
                         ),
                       ),
                     ExcludeFocus(
-                      excluding: !_showControls,
+                      excluding: !controlsVisible,
                       child: IgnorePointer(
-                        ignoring: !_showControls,
+                        ignoring: !controlsVisible,
                         child: AnimatedOpacity(
-                          opacity: _showControls ? 1.0 : 0.0,
+                          opacity: controlsVisible ? 1.0 : 0.0,
                           duration: const Duration(milliseconds: 200),
                           child: DecoratedBox(
                             decoration: const BoxDecoration(
@@ -1132,9 +1138,110 @@ class _PlayerViewState extends ConsumerState<PlayerView>
                         ),
                       ),
                     ),
+                    if (_playbackError != null)
+                      _buildErrorOverlay(context, theme, l10n, _playbackError!),
                   ],
                 ),
               ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildErrorOverlay(
+    BuildContext context,
+    ThemeData theme,
+    AppLocalizations l10n,
+    PlaybackErrorInfo error,
+  ) {
+    final colorScheme = theme.colorScheme;
+    final isNetwork = error.kind == PlaybackErrorKind.networkUnreachable;
+    final canRetry = error.kind != PlaybackErrorKind.missingFile;
+    final hostLabel = (error.host != null && error.host!.isNotEmpty)
+        ? error.host!
+        : 'FTP';
+
+    final title = switch (error.kind) {
+      PlaybackErrorKind.networkUnreachable =>
+        l10n.playbackNetworkUnreachableTitle,
+      PlaybackErrorKind.missingFile => l10n.playbackMissingFile,
+      PlaybackErrorKind.generic => l10n.playbackError(error.details ?? ''),
+    };
+
+    final subtitle = switch (error.kind) {
+      PlaybackErrorKind.networkUnreachable =>
+        l10n.playbackNetworkUnreachableHint(hostLabel),
+      PlaybackErrorKind.missingFile => null,
+      PlaybackErrorKind.generic => null,
+    };
+
+    return ColoredBox(
+      color: Colors.black.withValues(alpha: 0.88),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Container(
+            margin: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(28),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  isNetwork
+                      ? Icons.wifi_off_rounded
+                      : Icons.error_outline_rounded,
+                  size: 48,
+                  color: colorScheme.error,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  title,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    subtitle,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: Colors.white.withValues(alpha: 0.8),
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+                const SizedBox(height: 24),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    if (canRetry)
+                      FilledButton.icon(
+                        autofocus: true,
+                        onPressed: () =>
+                            unawaited(_startPlayback(_currentRequest)),
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: Text(l10n.retry),
+                      ),
+                    FilledButton.tonalIcon(
+                      autofocus: !canRetry,
+                      onPressed: () => unawaited(_exitPlayer()),
+                      icon: const Icon(Icons.arrow_back_rounded),
+                      label: Text(l10n.backButton),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ),

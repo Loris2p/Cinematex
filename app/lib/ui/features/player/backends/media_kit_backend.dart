@@ -74,13 +74,21 @@ class MediaKitBackend implements VideoPlayerBackend {
       }),
     );
 
-    if (kDebugMode) {
-      _subscriptions.add(
-        _player.stream.log.listen((entry) {
+    _subscriptions.add(_player.stream.error.listen(_reportError));
+
+    _subscriptions.add(
+      _player.stream.log.listen((entry) {
+        if (kDebugMode) {
           debugPrint('[mpv ${entry.level}/${entry.prefix}] ${entry.text}');
-        }),
-      );
-    }
+        }
+        if (entry.level == 'error' &&
+            (entry.prefix == 'ffmpeg' ||
+                entry.prefix == 'stream' ||
+                entry.prefix == 'cplayer')) {
+          _reportError(entry.text);
+        }
+      }),
+    );
   }
 
   late final mk.Player _player;
@@ -89,6 +97,8 @@ class MediaKitBackend implements VideoPlayerBackend {
   final List<StreamSubscription<Object?>> _subscriptions = [];
   final StreamController<PlayerTracksSnapshot> _tracksController =
       StreamController<PlayerTracksSnapshot>.broadcast();
+  final StreamController<String> _errorController =
+      StreamController<String>.broadcast();
 
   List<PlayerTrackInfo> _audioTracks = const [];
   List<PlayerTrackInfo> _subtitleTracks = const [];
@@ -96,6 +106,17 @@ class MediaKitBackend implements VideoPlayerBackend {
   String _selectedSubtitleId = 'no';
   int _pendingStartPositionSec = 0;
   bool _configured = false;
+  bool _hasReportedErrorForCurrentOpen = false;
+
+  void _reportError(String message) {
+    final trimmed = message.trim();
+    if (trimmed.isEmpty || _errorController.isClosed) return;
+    // Keep the first specific root-cause error (e.g. `tcp: Connection ... failed`)
+    // instead of overwriting it with the generic `Failed to open ffmpeg://...` log.
+    if (_hasReportedErrorForCurrentOpen) return;
+    _hasReportedErrorForCurrentOpen = true;
+    _errorController.add(trimmed);
+  }
 
   void _emitTracks() {
     if (_tracksController.isClosed) return;
@@ -123,7 +144,7 @@ class MediaKitBackend implements VideoPlayerBackend {
   Stream<bool> get completedStream => _player.stream.completed;
 
   @override
-  Stream<String> get errorStream => _player.stream.error;
+  Stream<String> get errorStream => _errorController.stream;
 
   @override
   Stream<double> get volumeStream => _player.stream.volume;
@@ -162,6 +183,7 @@ class MediaKitBackend implements VideoPlayerBackend {
 
     // Prefix `ftp://` with `ffmpeg://` so media_kit's URIParser leaves raw UTF-8
     // segments intact for FFmpeg's libavformat/ftp.c.
+    _hasReportedErrorForCurrentOpen = false;
     _pendingStartPositionSec = startPositionSec;
     final mediaUri = uri.startsWith('ftp://') ? 'ffmpeg://$uri' : uri;
     await _player.open(mk.Media(mediaUri));
@@ -228,6 +250,7 @@ class MediaKitBackend implements VideoPlayerBackend {
       unawaited(sub.cancel());
     }
     await _tracksController.close();
+    await _errorController.close();
     await _player.dispose();
   }
 }
