@@ -31,18 +31,20 @@ import java.util.Locale
 class Media3PlayerViewFactory(
     private val messenger: BinaryMessenger,
     private val proxy: FtpHttpProxyServer,
+    private val onKeepScreenOnChanged: (viewId: Int, enabled: Boolean) -> Unit,
 ) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
     override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
-        return Media3PlatformView(context, viewId, messenger, proxy)
+        return Media3PlatformView(context, viewId, messenger, proxy, onKeepScreenOnChanged)
     }
 }
 
 @OptIn(UnstableApi::class)
 private class Media3PlatformView(
     context: Context,
-    viewId: Int,
+    private val viewId: Int,
     messenger: BinaryMessenger,
     private val proxy: FtpHttpProxyServer,
+    private val onKeepScreenOnChanged: (viewId: Int, enabled: Boolean) -> Unit,
 ) : PlatformView, MethodChannel.MethodCallHandler, EventChannel.StreamHandler, Player.Listener {
 
     private val player: ExoPlayer = ExoPlayer.Builder(
@@ -102,6 +104,8 @@ private class Media3PlatformView(
 
     override fun dispose() {
         disposed = true
+        playerView.keepScreenOn = false
+        onKeepScreenOnChanged(viewId, false)
         mainHandler.removeCallbacks(positionTicker)
         methodChannel.setMethodCallHandler(null)
         eventChannel.setStreamHandler(null)
@@ -266,10 +270,17 @@ private class Media3PlatformView(
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
+        updateKeepScreenOn()
         emitState()
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
+        updateKeepScreenOn()
+        emitState()
+    }
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        updateKeepScreenOn()
         emitState()
     }
 
@@ -279,7 +290,17 @@ private class Media3PlatformView(
 
     override fun onPlayerError(error: PlaybackException) {
         lastError = error.localizedMessage ?: error.errorCodeName
+        updateKeepScreenOn()
         emitState()
+    }
+
+    private fun updateKeepScreenOn() {
+        val keepOn = !disposed && (
+            player.isPlaying ||
+                (player.playbackState == Player.STATE_BUFFERING && player.playWhenReady)
+            )
+        playerView.keepScreenOn = keepOn
+        onKeepScreenOnChanged(viewId, keepOn)
     }
 
     private fun emitState() {

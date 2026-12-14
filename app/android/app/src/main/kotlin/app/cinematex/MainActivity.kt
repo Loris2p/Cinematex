@@ -23,12 +23,17 @@ class MainActivity : FlutterActivity() {
     }
 
     private val ftpProxy = FtpHttpProxyServer()
+    private val keepScreenOnViewIds = mutableSetOf<Int>()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         flutterEngine.platformViewsController.registry.registerViewFactory(
             MEDIA3_VIEW_TYPE,
-            Media3PlayerViewFactory(flutterEngine.dartExecutor.binaryMessenger, ftpProxy),
+            Media3PlayerViewFactory(
+                flutterEngine.dartExecutor.binaryMessenger,
+                ftpProxy,
+                ::setKeepScreenOn,
+            ),
         )
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
@@ -137,7 +142,24 @@ class MainActivity : FlutterActivity() {
         imm?.showSoftInput(editText, InputMethodManager.SHOW_IMPLICIT)
     }
 
+    private fun setKeepScreenOn(viewId: Int, enabled: Boolean) {
+        runOnUiThread {
+            if (enabled) {
+                keepScreenOnViewIds.add(viewId)
+            } else {
+                keepScreenOnViewIds.remove(viewId)
+            }
+            if (keepScreenOnViewIds.isNotEmpty()) {
+                window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+    }
+
     override fun onDestroy() {
+        keepScreenOnViewIds.clear()
+        window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         ftpProxy.stop()
         super.onDestroy()
     }
