@@ -4,6 +4,7 @@ import 'package:cinematex_core/cinematex_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../data/services/core_providers.dart';
 import '../../../../data/services/playback_preferences.dart';
 import '../../../../l10n/generated/app_localizations.dart';
 import '../../../core/platform/tv_text_input.dart';
@@ -84,6 +85,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         ref.watch(hdrModeViewModelProvider).asData?.value ??
         HdrDisplayMode.auto;
     final ftpConfig = ref.watch(ftpConfigViewModelProvider).asData?.value;
+    final version = ref.watch(appVersionProvider).asData?.value ?? '';
     if (ftpConfig != null) {
       _syncFtpControllers(ftpConfig);
     }
@@ -332,6 +334,15 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
+                if (version.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    '${l10n.appTitle} $version',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

@@ -1,10 +1,19 @@
 import 'package:cinematex_core/cinematex_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../config/env_config.dart';
 import 'app_preferences_storage.dart';
 import 'secure_token_storage.dart';
+
+/// Formatted application version read from platform metadata (e.g. `v1.1.0+3`).
+final appVersionProvider = FutureProvider<String>((ref) async {
+  final info = await PackageInfo.fromPlatform();
+  if (info.version.isEmpty) return '';
+  if (info.buildNumber.isEmpty) return 'v${info.version}';
+  return 'v${info.version}+${info.buildNumber}';
+});
 
 /// Shared HTTP client disposed when the Riverpod container shuts down.
 final httpClientProvider = Provider<http.Client>((ref) {

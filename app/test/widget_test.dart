@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:cinematex_app/app.dart';
+import 'package:cinematex_app/data/services/core_providers.dart';
 import 'package:cinematex_app/domain/use_cases/home_feed_use_case.dart';
 import 'package:cinematex_app/ui/core/theme/app_theme_preset.dart';
 import 'package:cinematex_app/ui/core/theme/locale_view_model.dart';
@@ -159,6 +162,7 @@ void main() {
           ),
           localeViewModelProvider.overrideWith(_FakeLocaleViewModel.new),
           homeFeedProvider.overrideWith((_) async => sampleFeed),
+          appVersionProvider.overrideWith((_) async => 'v1.1.0+3'),
         ],
         child: const CinematexApp(locale: Locale('fr')),
       ),
@@ -169,6 +173,7 @@ void main() {
     expect(find.text('Loris'), findsOneWidget);
     expect(find.text('Léo'), findsOneWidget);
     expect(find.text('Enfant'), findsOneWidget);
+    expect(find.text('v1.1.0+3'), findsOneWidget);
 
     await tester.tap(find.text('Loris'));
     await tester.pumpAndSettle();
@@ -255,4 +260,42 @@ void main() {
     expect(googleTv.useLandscapeCards(isContinueWatching: true), isTrue);
     expect(googleTv.useLandscapeCards(isContinueWatching: false), isFalse);
   });
+
+  testWidgets('splash screen displays the formatted app version', (
+    tester,
+  ) async {
+    final pendingAuth = Completer<AuthStatus>();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authViewModelProvider.overrideWith(
+            () => _PendingAuthViewModel(pendingAuth),
+          ),
+          activeProfileViewModelProvider.overrideWith(
+            _FakeActiveProfileViewModel.new,
+          ),
+          themePresetViewModelProvider.overrideWith(
+            _FakeThemePresetViewModel.new,
+          ),
+          localeViewModelProvider.overrideWith(_FakeLocaleViewModel.new),
+          appVersionProvider.overrideWith((_) async => 'v1.1.0+3'),
+        ],
+        child: const CinematexApp(locale: Locale('fr')),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Cinematex'), findsOneWidget);
+    expect(find.text('v1.1.0+3'), findsOneWidget);
+  });
+}
+
+class _PendingAuthViewModel extends AuthViewModel {
+  _PendingAuthViewModel(this._completer);
+
+  final Completer<AuthStatus> _completer;
+
+  @override
+  Future<AuthStatus> build() => _completer.future;
 }

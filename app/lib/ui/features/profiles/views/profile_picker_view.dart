@@ -5,6 +5,7 @@ import 'package:cinematex_core/cinematex_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../data/services/core_providers.dart';
 import '../../../../l10n/generated/app_localizations.dart';
 import '../../../core/widgets/focusable_card.dart';
 import '../../auth/view_models/auth_view_model.dart';
@@ -20,6 +21,7 @@ class ProfilePickerView extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final profilesAsync = ref.watch(profilesProvider);
+    final version = ref.watch(appVersionProvider).asData?.value ?? '';
 
     return Scaffold(
       appBar: AppBar(
@@ -36,96 +38,114 @@ class ProfilePickerView extends ConsumerWidget {
         ],
       ),
       body: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  l10n.whoIsWatchingTitle,
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 32),
-                Flexible(
-                  child: profilesAsync.when(
-                    loading: () => const CircularProgressIndicator(),
-                    error: (error, _) => Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          l10n.genericError(error.toString()),
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyLarge?.copyWith(
-                            color: theme.colorScheme.error,
+        child: Column(
+          children: [
+            Expanded(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        l10n.whoIsWatchingTitle,
+                        style: theme.textTheme.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 32),
+                      Flexible(
+                        child: profilesAsync.when(
+                          loading: () => const CircularProgressIndicator(),
+                          error: (error, _) => Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                l10n.genericError(error.toString()),
+                                textAlign: TextAlign.center,
+                                style: theme.textTheme.bodyLarge?.copyWith(
+                                  color: theme.colorScheme.error,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              FilledButton.tonal(
+                                onPressed: () =>
+                                    ref.invalidate(profilesProvider),
+                                child: Text(l10n.retry),
+                              ),
+                            ],
                           ),
-                        ),
-                        const SizedBox(height: 16),
-                        FilledButton.tonal(
-                          onPressed: () => ref.invalidate(profilesProvider),
-                          child: Text(l10n.retry),
-                        ),
-                      ],
-                    ),
-                    data: (profiles) {
-                      if (profiles.isEmpty) {
-                        return Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              l10n.noProfilesTitle,
-                              style: theme.textTheme.titleLarge,
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              l10n.noProfilesSubtitle,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 16),
-                            FilledButton.tonal(
-                              onPressed: () => ref.invalidate(profilesProvider),
-                              child: Text(l10n.retry),
-                            ),
-                          ],
-                        );
-                      }
+                          data: (profiles) {
+                            if (profiles.isEmpty) {
+                              return Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    l10n.noProfilesTitle,
+                                    style: theme.textTheme.titleLarge,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    l10n.noProfilesSubtitle,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                  const SizedBox(height: 16),
+                                  FilledButton.tonal(
+                                    onPressed: () =>
+                                        ref.invalidate(profilesProvider),
+                                    child: Text(l10n.retry),
+                                  ),
+                                ],
+                              );
+                            }
 
-                      return SingleChildScrollView(
-                        child: Wrap(
-                          spacing: 20,
-                          runSpacing: 20,
-                          alignment: WrapAlignment.center,
-                          children: [
-                            for (var i = 0; i < profiles.length; i++)
-                              _ProfileTile(
-                                profile: profiles[i],
-                                autofocus: i == 0,
-                                onSelect: () {
-                                  unawaited(
-                                    ref
-                                        .read(
-                                          activeProfileViewModelProvider
-                                              .notifier,
-                                        )
-                                        .selectProfile(profiles[i]),
-                                  );
-                                },
+                            return SingleChildScrollView(
+                              child: Wrap(
+                                spacing: 20,
+                                runSpacing: 20,
+                                alignment: WrapAlignment.center,
+                                children: [
+                                  for (var i = 0; i < profiles.length; i++)
+                                    _ProfileTile(
+                                      profile: profiles[i],
+                                      autofocus: i == 0,
+                                      onSelect: () {
+                                        unawaited(
+                                          ref
+                                              .read(
+                                                activeProfileViewModelProvider
+                                                    .notifier,
+                                              )
+                                              .selectProfile(profiles[i]),
+                                        );
+                                      },
+                                    ),
+                                ],
                               ),
-                          ],
+                            );
+                          },
                         ),
-                      );
-                    },
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
+            if (version.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Text(
+                  version,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
