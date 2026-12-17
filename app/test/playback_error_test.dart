@@ -44,6 +44,68 @@ void main() {
     });
   });
 
+  group('isFatalMpvLogError', () {
+    test('ignores non-fatal ffmpeg CUDA hwdec probe errors', () {
+      expect(
+        isFatalMpvLogError(
+          level: 'error',
+          prefix: 'ffmpeg',
+          text: 'cuda: cu->cuInit(0) failed -> CUDA_ERROR_NO_DEVICE: no CUDA-capable device is detected',
+        ),
+        isFalse,
+      );
+    });
+
+    test('reports ffmpeg network root-cause errors', () {
+      expect(
+        isFatalMpvLogError(
+          level: 'error',
+          prefix: 'ffmpeg',
+          text: 'tcp: Connection to tcp://mafreebox.freebox.fr:21 failed: Connection timed out',
+        ),
+        isTrue,
+      );
+      expect(
+        isFatalMpvLogError(
+          level: 'error',
+          prefix: 'ffmpeg',
+          text: 'ftp: FTP open failed',
+        ),
+        isTrue,
+      );
+    });
+
+    test('reports stream and cplayer errors', () {
+      expect(
+        isFatalMpvLogError(
+          level: 'error',
+          prefix: 'cplayer',
+          text: 'Failed to open ffmpeg://ftp://mafreebox.freebox.fr/movie.mkv.',
+        ),
+        isTrue,
+      );
+      expect(
+        isFatalMpvLogError(
+          level: 'error',
+          prefix: 'stream',
+          text: 'Cannot open file',
+        ),
+        isTrue,
+      );
+    });
+
+    test('ignores non-error log levels', () {
+      expect(
+        isFatalMpvLogError(
+          level: 'warn',
+          prefix: 'cplayer',
+          text: 'Failed to open something',
+        ),
+        isFalse,
+      );
+    });
+  });
+
   group('probeFtpReachability', () {
     test('returns null when FTP TCP port is reachable', () async {
       final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);

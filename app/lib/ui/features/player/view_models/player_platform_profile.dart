@@ -64,7 +64,7 @@ final class PlayerPlatformProfile {
           properties['profile'] = 'fast';
         }
       case TargetPlatform.linux:
-        properties['hwdec'] = 'vaapi,auto';
+        properties['hwdec'] = 'vaapi,auto-safe';
       case TargetPlatform.windows:
         // Copy-back D3D11VA keeps GPU decoding while allowing full ANGLE/GL shaders.
         properties['hwdec'] = 'd3d11va-copy,auto-safe';

@@ -6,6 +6,7 @@ import 'package:media_kit/media_kit.dart' as mk;
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../../../../data/services/playback_preferences.dart';
+import '../view_models/playback_error.dart';
 import '../view_models/player_platform_profile.dart';
 import 'video_player_backend.dart';
 
@@ -81,10 +82,11 @@ class MediaKitBackend implements VideoPlayerBackend {
         if (kDebugMode) {
           debugPrint('[mpv ${entry.level}/${entry.prefix}] ${entry.text}');
         }
-        if (entry.level == 'error' &&
-            (entry.prefix == 'ffmpeg' ||
-                entry.prefix == 'stream' ||
-                entry.prefix == 'cplayer')) {
+        if (isFatalMpvLogError(
+          level: entry.level,
+          prefix: entry.prefix,
+          text: entry.text,
+        )) {
           _reportError(entry.text);
         }
       }),

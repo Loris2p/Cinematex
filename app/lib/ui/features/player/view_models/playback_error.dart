@@ -94,6 +94,37 @@ PlaybackErrorInfo classifyPlaybackError(
   return PlaybackErrorInfo(kind: PlaybackErrorKind.generic, details: trimmed);
 }
 
+/// Returns `true` if a `libmpv` log entry should be surfaced as a fatal
+/// playback error.
+///
+/// `libmpv` / FFmpeg routinely emits `error`-level logs under `prefix: 'ffmpeg'`
+/// during non-fatal hardware-decoder probing (e.g. `cuda: cu->cuInit(0) failed
+/// -> CUDA_ERROR_NO_DEVICE` when no NVIDIA GPU is present) before transparently
+/// falling back to another decoder. For `ffmpeg` logs, only surface network /
+/// connection root-cause errors so they precede `cplayer`'s generic
+/// `Failed to open ...` message; actual playback failures still arrive via
+/// `stream`, `cplayer`, or `player.stream.error`.
+bool isFatalMpvLogError({
+  required String level,
+  required String prefix,
+  required String text,
+}) {
+  if (level != 'error') return false;
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) return false;
+
+  if (prefix == 'stream' || prefix == 'cplayer') {
+    return true;
+  }
+
+  if (prefix == 'ffmpeg') {
+    final lower = trimmed.toLowerCase();
+    return _networkErrorPatterns.any(lower.contains);
+  }
+
+  return false;
+}
+
 String? _extractHost(String message) {
   final match = _uriHostPattern.firstMatch(message);
   final host = match?.group(1)?.trim();

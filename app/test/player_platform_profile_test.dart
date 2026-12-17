@@ -53,7 +53,7 @@ void main() {
           platform: TargetPlatform.linux,
         );
 
-        expect(props['hwdec'], 'vaapi,auto');
+        expect(props['hwdec'], 'vaapi,auto-safe');
         expect(props['network-timeout'], '10');
         expect(props['scale'], 'spline36');
         expect(props['dither-depth'], 'auto');
