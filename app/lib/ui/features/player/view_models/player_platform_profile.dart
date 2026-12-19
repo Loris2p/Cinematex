@@ -1,3 +1,5 @@
+import 'dart:ui' show AppLifecycleState;
+
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart' as mk;
 import 'package:media_kit_video/media_kit_video.dart';
@@ -19,6 +21,25 @@ final class PlayerPlatformProfile {
       TargetPlatform.macOS => true,
       _ => false,
     };
+  }
+
+  /// Whether playback should automatically pause on [state] for [platform].
+  ///
+  /// On Desktop (Linux/Windows/macOS), losing window focus (e.g. moving the
+  /// cursor to another monitor on a tiling WM like Hyprland) emits
+  /// [AppLifecycleState.inactive] and must not interrupt playback.
+  /// On Mobile & Android TV, keep pausing on `inactive`, `paused`, and `hidden`.
+  static bool shouldPauseOnLifecycleState(
+    AppLifecycleState state, {
+    TargetPlatform? platform,
+  }) {
+    final target = platform ?? defaultTargetPlatform;
+    if (_isDesktop(target)) {
+      return state == AppLifecycleState.paused;
+    }
+    return state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden;
   }
 
   /// Builds the [VideoControllerConfiguration] for the current OS.

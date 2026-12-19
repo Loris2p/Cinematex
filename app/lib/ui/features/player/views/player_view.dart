@@ -16,6 +16,7 @@ import '../../media_detail/view_models/media_detail_view_model.dart';
 import '../../profiles/view_models/profiles_view_model.dart';
 import '../backends/video_player_backend.dart';
 import '../view_models/playback_error.dart';
+import '../view_models/player_platform_profile.dart';
 import '../view_models/player_progress_tracker.dart';
 import 'tv_player_overlay.dart';
 
@@ -104,9 +105,7 @@ class _PlayerViewState extends ConsumerState<PlayerView>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
+    if (PlayerPlatformProfile.shouldPauseOnLifecycleState(state)) {
       if (_isPlaying) {
         unawaited(_backend.pause());
         unawaited(_saveProgress());

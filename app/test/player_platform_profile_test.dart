@@ -1,3 +1,5 @@
+import 'dart:ui' show AppLifecycleState;
+
 import 'package:cinematex_app/data/services/playback_preferences.dart';
 import 'package:cinematex_app/ui/features/player/view_models/player_platform_profile.dart';
 import 'package:flutter/services.dart';
@@ -115,6 +117,74 @@ void main() {
 
       expect(props['tone-mapping'], 'clip');
       expect(props['target-colorspace-hint'], 'yes');
+    });
+  });
+
+  group('PlayerPlatformProfile.shouldPauseOnLifecycleState', () {
+    test('does not pause on inactive or hidden on desktop', () {
+      for (final platform in const [
+        TargetPlatform.linux,
+        TargetPlatform.windows,
+        TargetPlatform.macOS,
+      ]) {
+        expect(
+          PlayerPlatformProfile.shouldPauseOnLifecycleState(
+            AppLifecycleState.inactive,
+            platform: platform,
+          ),
+          isFalse,
+        );
+        expect(
+          PlayerPlatformProfile.shouldPauseOnLifecycleState(
+            AppLifecycleState.hidden,
+            platform: platform,
+          ),
+          isFalse,
+        );
+        expect(
+          PlayerPlatformProfile.shouldPauseOnLifecycleState(
+            AppLifecycleState.paused,
+            platform: platform,
+          ),
+          isTrue,
+        );
+      }
+    });
+
+    test('pauses on inactive, hidden and paused on Android / iOS', () {
+      for (final platform in const [
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      ]) {
+        expect(
+          PlayerPlatformProfile.shouldPauseOnLifecycleState(
+            AppLifecycleState.inactive,
+            platform: platform,
+          ),
+          isTrue,
+        );
+        expect(
+          PlayerPlatformProfile.shouldPauseOnLifecycleState(
+            AppLifecycleState.hidden,
+            platform: platform,
+          ),
+          isTrue,
+        );
+        expect(
+          PlayerPlatformProfile.shouldPauseOnLifecycleState(
+            AppLifecycleState.paused,
+            platform: platform,
+          ),
+          isTrue,
+        );
+        expect(
+          PlayerPlatformProfile.shouldPauseOnLifecycleState(
+            AppLifecycleState.resumed,
+            platform: platform,
+          ),
+          isFalse,
+        );
+      }
     });
   });
 }

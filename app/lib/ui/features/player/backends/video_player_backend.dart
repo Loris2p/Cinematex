@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../data/services/playback_preferences.dart';
 import 'android_media3_backend.dart';
+import 'linux_libmpv_backend.dart';
 import 'media_kit_backend.dart';
 
 /// Platform-agnostic track metadata exposed to the player overlay.
@@ -58,6 +59,9 @@ abstract interface class VideoPlayerBackend {
 VideoPlayerBackend createVideoPlayerBackend() {
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
     return AndroidMedia3Backend();
+  }
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux) {
+    return LinuxLibmpvBackend();
   }
   return MediaKitBackend();
 }
