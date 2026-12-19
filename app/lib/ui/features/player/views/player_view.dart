@@ -124,7 +124,7 @@ class _PlayerViewState extends ConsumerState<PlayerView>
           // Immediate save on pause
           unawaited(_saveProgress());
           _showOverlay(autoHide: false);
-        } else if (playing) {
+        } else if (!wasPlaying && playing) {
           _scheduleHideControls();
         }
       }),
