@@ -43,6 +43,11 @@ pub enum Commands {
         #[command(subcommand)]
         action: ProfileAction,
     },
+    /// Gestion des comptes clients autorisés (Firebase Auth + whitelist Firestore)
+    User {
+        #[command(subcommand)]
+        action: UserAction,
+    },
     /// Gestion des droits d'accès aux programmes par profil
     Access {
         #[command(subcommand)]
@@ -86,6 +91,36 @@ pub enum ProfileAction {
     List,
     /// Supprimer un profil par son ID Firestore
     Rm { id: String },
+}
+#[derive(Debug, Subcommand)]
+pub enum UserAction {
+    /// Créer un compte client Firebase Auth et l'ajouter à la whitelist Firestore
+    Create {
+        /// Adresse e-mail du nouveau compte
+        email: String,
+        /// Libellé descriptif (ex: "TV Salon", "Famille")
+        #[arg(long = "label", default_value = "")]
+        label: String,
+    },
+    /// Autoriser un UID Firebase Auth existant dans la whitelist Firestore
+    Allow {
+        /// UID Firebase Auth du compte existant
+        uid: String,
+        /// Adresse e-mail associée au compte
+        #[arg(long = "email", default_value = "")]
+        email: String,
+        /// Libellé descriptif
+        #[arg(long = "label", default_value = "")]
+        label: String,
+    },
+    /// Lister les comptes de la whitelist Firestore
+    List,
+    /// Réactiver un compte dans la whitelist
+    Enable { uid: String },
+    /// Désactiver un compte dans la whitelist (révoque l'accès Firestore)
+    Disable { uid: String },
+    /// Supprimer un compte de la whitelist Firestore
+    Rm { uid: String },
 }
 #[derive(Debug, Subcommand)]
 pub enum AccessAction {

@@ -259,3 +259,38 @@ async fn valid_id_token_auto_refreshes_when_missing_or_expired() {
     assert_eq!(reqs.len(), 2);
     assert!(reqs[1].starts_with("POST /v1/token?key=web-api-key HTTP/1.1"));
 }
+
+#[tokio::test]
+async fn create_auth_user_returns_local_id_without_overwriting_admin_tokens() {
+    let (base, handle) = spawn_mock_server(vec![
+        MockResponse::ok_json(json!({
+            "idToken": "admin-id-tok",
+            "refreshToken": "admin-ref-tok",
+            "expiresIn": "3600"
+        })),
+        MockResponse::ok_json(json!({
+            "localId": "new-client-uid-42",
+            "idToken": "client-id-tok",
+            "refreshToken": "client-ref-tok",
+            "expiresIn": "3600"
+        })),
+    ]);
+
+    let mut client = mock_firebase_client(&base);
+    client
+        .sign_in("admin@cinematex.fr", "admin-pw")
+        .await
+        .unwrap();
+
+    let uid = client
+        .create_auth_user("famille@cinematex.fr", "secret123")
+        .await
+        .unwrap();
+    assert_eq!(uid, "new-client-uid-42");
+    assert_eq!(client.id_token.as_deref(), Some("admin-id-tok"));
+    assert_eq!(client.refresh_token.as_deref(), Some("admin-ref-tok"));
+
+    let reqs = handle.join().unwrap();
+    assert_eq!(reqs.len(), 2);
+    assert!(reqs[1].starts_with("POST /v1/accounts:signUp?key=web-api-key HTTP/1.1"));
+}

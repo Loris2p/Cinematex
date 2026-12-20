@@ -3,8 +3,10 @@ use tokio::sync::mpsc;
 
 use crate::{
     admin::{
-        accept_request, add_profile, grant_access, list_episodes, list_media, list_profile,
-        list_requests, reject_request, remove_media, remove_profile, remove_seasons, revoke_access,
+        accept_request, add_profile, create_client_user, grant_access, list_allowed_users,
+        list_episodes, list_media, list_profile, list_requests, reject_request,
+        remove_allowed_user, remove_media, remove_profile, remove_seasons, revoke_access,
+        set_user_active,
     },
     config::{self, FileSecretStore, SecretStore, Settings},
     errors::{AppError, Result},
@@ -289,6 +291,53 @@ pub(crate) async fn handle_firebase_command(
                 }
             }
         }
+        UiCommand::RefreshUsers => {
+            let res = list_allowed_users(fb).await.map_err(|e| e.to_string());
+            let _ = tx.send(AppEvent::UsersLoaded(res));
+        }
+        UiCommand::CreateUser {
+            email,
+            password,
+            label,
+        } => match create_client_user(fb, &email, &password, &label).await {
+            Ok(user) => {
+                let res = list_allowed_users(fb).await.map_err(|e| e.to_string());
+                let _ = tx.send(AppEvent::UsersLoaded(res));
+                let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
+                    "Compte `{}` créé (uid: {}).",
+                    user.email,
+                    user.id.as_deref().unwrap_or("-")
+                ))));
+            }
+            Err(err) => {
+                let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
+            }
+        },
+        UiCommand::SetUserActive { uid, active } => match set_user_active(fb, &uid, active).await {
+            Ok(()) => {
+                let res = list_allowed_users(fb).await.map_err(|e| e.to_string());
+                let _ = tx.send(AppEvent::UsersLoaded(res));
+                let state_str = if active { "activé" } else { "désactivé" };
+                let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
+                    "Compte `{uid}` {state_str}."
+                ))));
+            }
+            Err(err) => {
+                let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
+            }
+        },
+        UiCommand::RemoveUser(uid) => match remove_allowed_user(fb, &uid).await {
+            Ok(()) => {
+                let res = list_allowed_users(fb).await.map_err(|e| e.to_string());
+                let _ = tx.send(AppEvent::UsersLoaded(res));
+                let _ = tx.send(AppEvent::ActionFinished(Ok(format!(
+                    "Compte `{uid}` retiré de la whitelist."
+                ))));
+            }
+            Err(err) => {
+                let _ = tx.send(AppEvent::ActionFinished(Err(err.to_string())));
+            }
+        },
         UiCommand::RefreshStorage
         | UiCommand::RunScan { .. }
         | UiCommand::CheckMissing { .. }

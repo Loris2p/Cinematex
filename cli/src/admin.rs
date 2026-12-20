@@ -7,7 +7,7 @@ use crate::{
         FirebaseClient,
         firestore::{FirestoreFields, FirestoreValue},
     },
-    models::{Episode, Media, MediaRequest, Profile, RequestStatus},
+    models::{AllowedUser, Episode, Media, MediaRequest, Profile, RequestStatus},
 };
 pub async fn list_profile(firebase: &mut FirebaseClient) -> Result<Vec<Profile>> {
     firebase.list_documents("profiles").await
@@ -145,6 +145,65 @@ pub async fn remove_seasons(
 
     Ok((deleted, series_deleted))
 }
+
+pub async fn list_allowed_users(firebase: &mut FirebaseClient) -> Result<Vec<AllowedUser>> {
+    firebase.list_documents("allowed_users").await
+}
+
+pub async fn create_client_user(
+    firebase: &mut FirebaseClient,
+    email: &str,
+    password: &str,
+    label: &str,
+) -> Result<AllowedUser> {
+    let email = email.trim();
+    if email.is_empty() || !email.contains('@') {
+        return Err(AppError::Config("adresse e-mail invalide".into()));
+    }
+    if password.len() < 6 {
+        return Err(AppError::Config(
+            "le mot de passe doit contenir au moins 6 caractères".into(),
+        ));
+    }
+    let uid = firebase.create_auth_user(email, password).await?;
+    allow_existing_user(firebase, &uid, email, label).await
+}
+
+pub async fn allow_existing_user(
+    firebase: &mut FirebaseClient,
+    uid: &str,
+    email: &str,
+    label: &str,
+) -> Result<AllowedUser> {
+    let uid = uid.trim();
+    if uid.is_empty() {
+        return Err(AppError::Config("UID vide".into()));
+    }
+    let user = AllowedUser {
+        id: Some(uid.to_owned()),
+        email: email.trim().to_owned(),
+        label: label.trim().to_owned(),
+        active: true,
+    };
+    firebase
+        .create_or_update_document("allowed_users", Some(uid), &user)
+        .await
+}
+
+pub async fn set_user_active(firebase: &mut FirebaseClient, uid: &str, active: bool) -> Result<()> {
+    let fields = FirestoreFields::from([("active".into(), FirestoreValue::boolean(active))]);
+    firebase
+        .patch_fields(&format!("allowed_users/{uid}"), fields)
+        .await?;
+    Ok(())
+}
+
+pub async fn remove_allowed_user(firebase: &mut FirebaseClient, uid: &str) -> Result<()> {
+    firebase
+        .delete_document(&format!("allowed_users/{uid}"))
+        .await
+}
+
 #[cfg(test)]
 #[path = "tests/admin.rs"]
 mod tests;

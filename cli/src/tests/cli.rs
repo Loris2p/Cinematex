@@ -220,6 +220,75 @@ fn parses_profile_access_and_request_subcommands() {
 }
 
 #[test]
+fn parses_user_subcommands() {
+    let create = Cli::try_parse_from([
+        "cinematex",
+        "user",
+        "create",
+        "famille@exemple.fr",
+        "--label",
+        "TV Salon",
+    ])
+    .unwrap();
+    assert!(matches!(
+        create.command,
+        Some(Commands::User {
+            action: UserAction::Create { email, label }
+        }) if email == "famille@exemple.fr" && label == "TV Salon"
+    ));
+
+    let allow = Cli::try_parse_from([
+        "cinematex",
+        "user",
+        "allow",
+        "uid-123",
+        "--email",
+        "a@b.fr",
+        "--label",
+        "Salon",
+    ])
+    .unwrap();
+    assert!(matches!(
+        allow.command,
+        Some(Commands::User {
+            action: UserAction::Allow { uid, email, label }
+        }) if uid == "uid-123" && email == "a@b.fr" && label == "Salon"
+    ));
+
+    let list = Cli::try_parse_from(["cinematex", "user", "list"]).unwrap();
+    assert!(matches!(
+        list.command,
+        Some(Commands::User {
+            action: UserAction::List
+        })
+    ));
+
+    let enable = Cli::try_parse_from(["cinematex", "user", "enable", "uid-123"]).unwrap();
+    assert!(matches!(
+        enable.command,
+        Some(Commands::User {
+            action: UserAction::Enable { uid }
+        }) if uid == "uid-123"
+    ));
+
+    let disable = Cli::try_parse_from(["cinematex", "user", "disable", "uid-123"]).unwrap();
+    assert!(matches!(
+        disable.command,
+        Some(Commands::User {
+            action: UserAction::Disable { uid }
+        }) if uid == "uid-123"
+    ));
+
+    let rm = Cli::try_parse_from(["cinematex", "user", "rm", "uid-123"]).unwrap();
+    assert!(matches!(
+        rm.command,
+        Some(Commands::User {
+            action: UserAction::Rm { uid }
+        }) if uid == "uid-123"
+    ));
+}
+
+#[test]
 fn rejects_unknown_subcommand() {
     assert!(Cli::try_parse_from(["cinematex", "unknown"]).is_err());
 }

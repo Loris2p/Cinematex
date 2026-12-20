@@ -4,6 +4,7 @@ mod modals;
 mod profiles;
 mod requests;
 mod scan;
+mod users;
 
 use std::collections::HashMap;
 
@@ -69,6 +70,7 @@ pub(crate) fn draw_with_posters(
             state.active_tab.title(),
             "TODO — Gestion des torrents (Phase 6, après Flutter).",
         ),
+        Tab::Users => users::draw_users(frame, body, state),
     }
 
     let default_hint = footer_hint(state);
@@ -94,11 +96,13 @@ fn footer_hint(state: &AppState) -> &'static str {
         "Suppression : Espace cocher saison | a tout sélectionner | Entrée confirmer | Esc annuler"
     } else if state.new_profile.is_some() {
         "Saisie profil : Tab = enfant | Entrée = créer | Esc = annuler"
+    } else if state.new_user.is_some() {
+        "Saisie compte : Tab/↑/↓ = champ | Entrée = créer | Esc = annuler"
     } else if state.editing_scan_path {
         "Édition chemin Freebox : Entrée/Esc = valider la saisie"
     } else {
         match state.active_tab {
-            Tab::Home => "Tab/←/→ ou 1-6 : onglets | r : rafraîchir Freebox | q/Esc : quitter",
+            Tab::Home => "Tab/←/→ ou 1-7 : onglets | r : rafraîchir Freebox | q/Esc : quitter",
             Tab::Requests => {
                 "↑/↓ ou j/k : naviguer | a : approuver | x : rejeter | i : jaquette | r : rafraîchir"
             }
@@ -109,7 +113,10 @@ fn footer_hint(state: &AppState) -> &'static str {
                 "↑/↓ ou j/k : naviguer | n : nouveau profil | x : supprimer | r : rafraîchir"
             }
             Tab::Scan => "↑/↓ : journal | e : chemin | s/Entrée : scanner | c : vérifier disparus",
-            Tab::Torrents => "Tab/←/→ ou 1-6 : onglets | q/Esc : quitter",
+            Tab::Torrents => "Tab/←/→ ou 1-7 : onglets | q/Esc : quitter",
+            Tab::Users => {
+                "↑/↓ ou j/k : naviguer | n : nouveau | e/Espace : activer/désactiver | x : retirer | r : rafraîchir"
+            }
         }
     }
 }

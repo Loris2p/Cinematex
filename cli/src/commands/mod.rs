@@ -76,6 +76,7 @@ pub async fn dispatch(args: Cli) -> Result<()> {
             MediaAction::Clean { path, yes } => scan::run_media_clean(path, yes).await,
         },
         Some(Commands::Profile { action }) => admin::run_profile(action).await,
+        Some(Commands::User { action }) => admin::run_user(action).await,
         Some(Commands::Access { action }) => admin::run_access(action).await,
         Some(Commands::Request { action }) => admin::run_request(action).await,
     }

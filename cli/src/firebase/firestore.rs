@@ -1,5 +1,5 @@
 use crate::errors::{AppError, Result};
-use crate::models::{Episode, Media, MediaRequest, Profile};
+use crate::models::{AllowedUser, Episode, Media, MediaRequest, Profile};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -298,6 +298,25 @@ impl FirestoreModel for MediaRequest {
             fields.insert("created_at".to_string(), FirestoreValue::timestamp(date));
         }
 
+        fields
+    }
+}
+
+impl FirestoreModel for AllowedUser {
+    fn from_document(doc: &FirestoreDocument) -> Result<Self> {
+        Ok(Self {
+            id: doc.id().map(str::to_owned),
+            email: doc.get_optional_string("email")?.unwrap_or_default(),
+            label: doc.get_optional_string("label")?.unwrap_or_default(),
+            active: doc.get_bool("active")?,
+        })
+    }
+
+    fn to_fields(&self) -> FirestoreFields {
+        let mut fields = FirestoreFields::new();
+        fields.insert("email".into(), FirestoreValue::string(self.email.clone()));
+        fields.insert("label".into(), FirestoreValue::string(self.label.clone()));
+        fields.insert("active".into(), FirestoreValue::boolean(self.active));
         fields
     }
 }

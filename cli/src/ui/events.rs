@@ -29,6 +29,11 @@ impl AppState {
                     .min(self.profiles.len().saturating_sub(1));
                 self.status_message = Some(format!("{} profile(s) chargé(s)", self.profiles.len()));
             }
+            AppEvent::UsersLoaded(Ok(users)) => {
+                self.users = users;
+                self.selected_user = self.selected_user.min(self.users.len().saturating_sub(1));
+                self.status_message = Some(format!("{} compte(s) chargé(s)", self.users.len()));
+            }
             AppEvent::StorageLoaded(Ok(partition_infos)) => {
                 self.partitions = partition_infos;
                 self.freebox_error = None;
@@ -51,6 +56,7 @@ impl AppState {
             | AppEvent::ActionFinished(Err(e))
             | AppEvent::MediaLoaded(Err(e))
             | AppEvent::ProfilesLoaded(Err(e))
+            | AppEvent::UsersLoaded(Err(e))
             | AppEvent::ScanFinished(Err(e))
             | AppEvent::MissingFound(Err(e)) => {
                 self.status_message = Some(format!("Erreur : {e}"));

@@ -2,8 +2,8 @@ use super::*;
 
 #[test]
 fn tab_next_and_prev_wrap_around() {
-    assert_eq!(Tab::Home.prev(), Tab::Torrents);
-    assert_eq!(Tab::Torrents.next(), Tab::Home);
+    assert_eq!(Tab::Home.prev(), Tab::Users);
+    assert_eq!(Tab::Users.next(), Tab::Home);
 
     let mut tab = Tab::Home;
     for expected in Tab::ALL {
@@ -26,7 +26,7 @@ fn handle_key_switches_tabs_and_quits() {
     assert_eq!(state.active_tab, Tab::Home);
 
     assert_eq!(state.handle_key(press(KeyCode::BackTab)), None);
-    assert_eq!(state.active_tab, Tab::Torrents);
+    assert_eq!(state.active_tab, Tab::Users);
 
     assert_eq!(state.handle_key(press(KeyCode::Char('3'))), None);
     assert_eq!(state.active_tab, Tab::Catalog);
@@ -289,4 +289,66 @@ fn home_and_scan_tabs_commands_and_path_editing() {
     // Torrents tab ignores unknown keys.
     state.active_tab = Tab::Torrents;
     assert_eq!(state.handle_key(press(KeyCode::Char('r'))), None);
+}
+
+#[test]
+fn users_tab_navigation_and_create_form() {
+    let mut state = AppState::new();
+    state.active_tab = Tab::Users;
+    state.apply_event(AppEvent::UsersLoaded(Ok(vec![
+        crate::models::AllowedUser {
+            id: Some("uid-1".into()),
+            email: "salon@cinematex.fr".into(),
+            label: "TV Salon".into(),
+            active: true,
+        },
+        crate::models::AllowedUser {
+            id: Some("uid-2".into()),
+            email: "chambre@cinematex.fr".into(),
+            label: "Chambre".into(),
+            active: false,
+        },
+    ])));
+
+    assert_eq!(state.selected_user, 0);
+    // Toggle active on uid-1 (true -> false)
+    assert_eq!(
+        state.handle_key(press(KeyCode::Char('e'))),
+        Some(UiCommand::SetUserActive {
+            uid: "uid-1".into(),
+            active: false,
+        })
+    );
+
+    // Move down to uid-2 and remove
+    assert_eq!(state.handle_key(press(KeyCode::Down)), None);
+    assert_eq!(state.selected_user, 1);
+    assert_eq!(
+        state.handle_key(press(KeyCode::Char('x'))),
+        Some(UiCommand::RemoveUser("uid-2".into()))
+    );
+
+    // Open create user form
+    assert_eq!(state.handle_key(press(KeyCode::Char('n'))), None);
+    assert!(state.new_user.is_some());
+    for c in "ami@test.fr".chars() {
+        assert_eq!(state.handle_key(press(KeyCode::Char(c))), None);
+    }
+    assert_eq!(state.handle_key(press(KeyCode::Tab)), None);
+    for c in "secret42".chars() {
+        assert_eq!(state.handle_key(press(KeyCode::Char(c))), None);
+    }
+    assert_eq!(state.handle_key(press(KeyCode::Tab)), None);
+    for c in "Ami".chars() {
+        assert_eq!(state.handle_key(press(KeyCode::Char(c))), None);
+    }
+    assert_eq!(
+        state.handle_key(press(KeyCode::Enter)),
+        Some(UiCommand::CreateUser {
+            email: "ami@test.fr".into(),
+            password: "secret42".into(),
+            label: "Ami".into(),
+        })
+    );
+    assert!(state.new_user.is_none());
 }

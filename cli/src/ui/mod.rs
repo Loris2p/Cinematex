@@ -56,6 +56,7 @@ async fn run_loop(terminal: &mut DefaultTerminal) -> Result<()> {
     state.loading = true;
     spawn_command(UiCommand::RefreshRequests, tx.clone());
     spawn_command(UiCommand::RefreshCatalog, tx.clone());
+    spawn_command(UiCommand::RefreshUsers, tx.clone());
     spawn_command(UiCommand::RefreshStorage, tx.clone());
 
     loop {

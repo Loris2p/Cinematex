@@ -1,7 +1,7 @@
 use crate::{
     freebox::PartitionInfo,
     indexer::{IndexReport, MissingItem},
-    models::{Episode, Media, MediaRequest, Profile},
+    models::{AllowedUser, Episode, Media, MediaRequest, Profile},
 };
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -13,16 +13,18 @@ pub enum Tab {
     Profiles,
     Scan,
     Torrents,
+    Users,
 }
 
 impl Tab {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Home,
         Self::Requests,
         Self::Catalog,
         Self::Profiles,
         Self::Scan,
         Self::Torrents,
+        Self::Users,
     ];
 
     pub fn title(self) -> &'static str {
@@ -33,6 +35,7 @@ impl Tab {
             Tab::Profiles => "Profils",
             Tab::Scan => "Scan",
             Tab::Torrents => "Torrents",
+            Tab::Users => "Comptes",
         }
     }
 
@@ -44,6 +47,7 @@ impl Tab {
             Tab::Profiles => 3,
             Tab::Scan => 4,
             Tab::Torrents => 5,
+            Tab::Users => 6,
         }
     }
 
@@ -71,6 +75,9 @@ pub struct AppState {
     pub profiles: Vec<Profile>,
     pub selected_profile: usize,
     pub new_profile: Option<NewProfileForm>,
+    pub users: Vec<AllowedUser>,
+    pub selected_user: usize,
+    pub new_user: Option<NewUserForm>,
     pub partitions: Vec<PartitionInfo>,
     pub freebox_error: Option<String>,
     pub scan_path: String,
@@ -98,6 +105,10 @@ impl AppState {
 
     pub fn selected_profile(&self) -> Option<&Profile> {
         self.profiles.get(self.selected_profile)
+    }
+
+    pub fn selected_user(&self) -> Option<&AllowedUser> {
+        self.users.get(self.selected_user)
     }
 
     pub fn mark_poster_ready(&mut self, url: &str) {
@@ -130,6 +141,17 @@ pub enum UiCommand {
         is_kid: bool,
     },
     RemoveProfile(String),
+    RefreshUsers,
+    CreateUser {
+        email: String,
+        password: String,
+        label: String,
+    },
+    SetUserActive {
+        uid: String,
+        active: bool,
+    },
+    RemoveUser(String),
     RefreshStorage,
     RunScan {
         path: String,
@@ -158,6 +180,7 @@ pub enum AppEvent {
     ActionFinished(Result<String, String>),
     MediaLoaded(Result<Vec<Media>, String>),
     ProfilesLoaded(Result<Vec<Profile>, String>),
+    UsersLoaded(Result<Vec<AllowedUser>, String>),
     StorageLoaded(Result<Vec<PartitionInfo>, String>),
     ScanLog(String),
     ScanFinished(Result<IndexReport, String>),
@@ -176,6 +199,14 @@ pub enum AppEvent {
 pub struct NewProfileForm {
     pub name: String,
     pub is_kid: bool,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct NewUserForm {
+    pub email: String,
+    pub password: String,
+    pub label: String,
+    pub field: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

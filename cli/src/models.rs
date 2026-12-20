@@ -121,6 +121,14 @@ pub struct MediaRequest {
     pub progress_percent: Option<u64>,
 }
 
+#[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
+pub struct AllowedUser {
+    pub id: Option<String>,
+    pub email: String,
+    pub label: String,
+    pub active: bool,
+}
+
 #[cfg(test)]
 #[path = "tests/models.rs"]
 mod tests;

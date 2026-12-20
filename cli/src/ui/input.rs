@@ -3,7 +3,9 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crate::{
     indexer::MissingItem,
     models::MediaType,
-    ui::state::{AppState, DeleteMediaModal, NewProfileForm, PosterModal, Tab, UiCommand},
+    ui::state::{
+        AppState, DeleteMediaModal, NewProfileForm, NewUserForm, PosterModal, Tab, UiCommand,
+    },
 };
 
 impl AppState {
@@ -18,6 +20,9 @@ impl AppState {
 
         if self.new_profile.is_some() {
             return self.handle_new_profile_key(key.code);
+        }
+        if self.new_user.is_some() {
+            return self.handle_new_user_key(key.code);
         }
         if self.editing_scan_path {
             self.handle_scan_path_key(key.code);
@@ -50,7 +55,62 @@ impl AppState {
             Tab::Profiles => self.handle_profiles_key(key.code),
             Tab::Scan => self.handle_scan_key(key.code),
             Tab::Torrents => None,
+            Tab::Users => self.handle_users_key(key.code),
         }
+    }
+
+    fn handle_new_user_key(&mut self, code: KeyCode) -> Option<UiCommand> {
+        let form = self.new_user.as_mut()?;
+        match code {
+            KeyCode::Esc => {
+                self.new_user = None;
+            }
+            KeyCode::Tab | KeyCode::Down => {
+                form.field = (form.field + 1) % 3;
+            }
+            KeyCode::BackTab | KeyCode::Up => {
+                form.field = (form.field + 2) % 3;
+            }
+            KeyCode::Backspace => match form.field {
+                0 => {
+                    form.email.pop();
+                }
+                1 => {
+                    form.password.pop();
+                }
+                _ => {
+                    form.label.pop();
+                }
+            },
+            KeyCode::Char(c) => match form.field {
+                0 => form.email.push(c),
+                1 => form.password.push(c),
+                _ => form.label.push(c),
+            },
+            KeyCode::Enter => {
+                let email = form.email.trim().to_string();
+                let password = form.password.clone();
+                let label = form.label.trim().to_string();
+                if email.is_empty() || !email.contains('@') {
+                    self.status_message = Some("Adresse e-mail invalide.".into());
+                    return None;
+                }
+                if password.len() < 6 {
+                    self.status_message =
+                        Some("Le mot de passe doit contenir au moins 6 caractères.".into());
+                    return None;
+                }
+                self.new_user = None;
+                self.loading = true;
+                return Some(UiCommand::CreateUser {
+                    email,
+                    password,
+                    label,
+                });
+            }
+            _ => {}
+        }
+        None
     }
 
     fn handle_new_profile_key(&mut self, code: KeyCode) -> Option<UiCommand> {
@@ -224,7 +284,7 @@ impl AppState {
                 self.active_tab = self.active_tab.prev();
                 true
             }
-            KeyCode::Char(c @ '1'..='6') => {
+            KeyCode::Char(c @ '1'..='7') => {
                 self.active_tab = Tab::ALL[(c as usize) - ('1' as usize)];
                 true
             }
@@ -402,6 +462,46 @@ impl AppState {
             KeyCode::Char('r') => {
                 self.loading = true;
                 return Some(UiCommand::RefreshProfiles);
+            }
+            _ => {}
+        }
+        None
+    }
+
+    fn handle_users_key(&mut self, code: KeyCode) -> Option<UiCommand> {
+        match code {
+            KeyCode::Down | KeyCode::Char('j') => {
+                if self.selected_user + 1 < self.users.len() {
+                    self.selected_user += 1;
+                }
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.selected_user = self.selected_user.saturating_sub(1);
+            }
+            KeyCode::Char('n') => {
+                self.new_user = Some(NewUserForm::default());
+            }
+            KeyCode::Char('e') | KeyCode::Char(' ') => {
+                if let Some(user) = self.selected_user()
+                    && let Some(uid) = user.id.clone()
+                {
+                    let next_active = !user.active;
+                    self.loading = true;
+                    return Some(UiCommand::SetUserActive {
+                        uid,
+                        active: next_active,
+                    });
+                }
+            }
+            KeyCode::Char('x') => {
+                if let Some(uid) = self.selected_user().and_then(|u| u.id.clone()) {
+                    self.loading = true;
+                    return Some(UiCommand::RemoveUser(uid));
+                }
+            }
+            KeyCode::Char('r') => {
+                self.loading = true;
+                return Some(UiCommand::RefreshUsers);
             }
             _ => {}
         }

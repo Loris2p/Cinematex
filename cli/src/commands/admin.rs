@@ -1,11 +1,14 @@
+use zeroize::Zeroizing;
+
 use crate::{
     admin::{
-        accept_request, add_profile, grant_access, list_profile, list_requests, reject_request,
-        remove_media, remove_profile, remove_seasons, revoke_access,
+        accept_request, add_profile, allow_existing_user, create_client_user, grant_access,
+        list_allowed_users, list_profile, list_requests, reject_request, remove_allowed_user,
+        remove_media, remove_profile, remove_seasons, revoke_access, set_user_active,
     },
-    cli::{AccessAction, ProfileAction, RequestAction},
+    cli::{AccessAction, ProfileAction, RequestAction, UserAction},
     commands::open_firebase,
-    errors::Result,
+    errors::{AppError, Result},
 };
 
 pub(super) async fn run_media_rm(id: String, seasons: Vec<u64>) -> Result<()> {
@@ -105,6 +108,62 @@ pub(super) async fn run_request(action: RequestAction) -> Result<()> {
         }
         RequestAction::Reject { id } => reject_request(&mut fb, &id).await?,
         RequestAction::Accept { id } => accept_request(&mut fb, &id).await?,
+    }
+    Ok(())
+}
+
+pub(super) async fn run_user(action: UserAction) -> Result<()> {
+    let mut fb = open_firebase()?;
+    match action {
+        UserAction::Create { email, label } => {
+            let password = Zeroizing::new(rpassword::prompt_password("Mot de passe du compte : ")?);
+            let confirm =
+                Zeroizing::new(rpassword::prompt_password("Confirmer le mot de passe : ")?);
+            if password.as_str() != confirm.as_str() {
+                return Err(AppError::Config(
+                    "les mots de passe ne correspondent pas".into(),
+                ));
+            }
+            let user = create_client_user(&mut fb, &email, password.as_str(), &label).await?;
+            println!(
+                "Compte créé et autorisé : uid=`{}` email=`{}`",
+                user.id.as_deref().unwrap_or("-"),
+                user.email
+            );
+        }
+        UserAction::Allow { uid, email, label } => {
+            let user = allow_existing_user(&mut fb, &uid, &email, &label).await?;
+            println!(
+                "Compte autorisé dans la whitelist : uid=`{}`",
+                user.id.as_deref().unwrap_or(&uid)
+            );
+        }
+        UserAction::List => {
+            let users = list_allowed_users(&mut fb).await?;
+            for (idx, u) in users.iter().enumerate() {
+                let status = if u.active { "[Actif]" } else { "[Désactivé]" };
+                let uid = u.id.as_deref().unwrap_or("-");
+                let label = if u.label.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", u.label)
+                };
+                println!("{}) {uid} — {status} {}{label}", idx + 1, u.email);
+            }
+            println!("{} compte(s)", users.len());
+        }
+        UserAction::Enable { uid } => {
+            set_user_active(&mut fb, &uid, true).await?;
+            println!("Compte `{uid}` réactivé.");
+        }
+        UserAction::Disable { uid } => {
+            set_user_active(&mut fb, &uid, false).await?;
+            println!("Compte `{uid}` désactivé (accès Firestore révoqué).");
+        }
+        UserAction::Rm { uid } => {
+            remove_allowed_user(&mut fb, &uid).await?;
+            println!("Compte `{uid}` retiré de la whitelist.");
+        }
     }
     Ok(())
 }

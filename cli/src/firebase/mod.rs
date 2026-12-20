@@ -68,6 +68,11 @@ struct SignInResponse {
     refresh_token: String,
     expires_in: String,
 }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SignUpResponse {
+    local_id: String,
+}
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
 struct RefreshTokenRequest<'a> {
@@ -132,6 +137,24 @@ impl FirebaseClient {
         self.id_token = Some(data.id_token);
         self.expires_at = Some(end);
         Ok(data.refresh_token)
+    }
+
+    /// Crée un nouveau compte client email/mot de passe dans Firebase Auth
+    /// sans altérer la session Admin courante, et retourne son UID (`localId`).
+    pub async fn create_auth_user(&self, email: &str, password: &str) -> Result<String> {
+        let res = self
+            .http
+            .post(format!("{}/v1/accounts:signUp", self.auth_base_url))
+            .query(&[("key", self.api_key.as_str())])
+            .json(&SignInRequest {
+                email,
+                password,
+                return_secure_token: true,
+            })
+            .send()
+            .await?;
+        let data = parse_firebase_response::<SignUpResponse>(res, AppError::FirebaseAuth).await?;
+        Ok(data.local_id)
     }
     pub async fn refresh_id_token(&mut self) -> Result<()> {
         let Some(refresh_token) = self.refresh_token.as_deref() else {
