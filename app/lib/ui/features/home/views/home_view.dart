@@ -9,15 +9,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../domain/use_cases/home_feed_use_case.dart';
 import '../../../../l10n/generated/app_localizations.dart';
 import '../../../../routing/app_router.dart';
-import '../../../core/platform/tv_text_input.dart';
 import '../../../core/theme/app_theme_preset.dart';
-import '../../../core/theme/theme_view_model.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/media_poster_card.dart';
 import '../view_models/home_view_model.dart';
 
-/// Main catalog screen with Hero Banner, Continue Watching, Movies, Series,
-/// instant local search and live 5-theme preset switcher.
+/// Main catalog screen with Hero Banner, Continue Watching, Movies, and Series.
 class HomeView extends ConsumerStatefulWidget {
   const HomeView({super.key});
 
@@ -26,12 +23,23 @@ class HomeView extends ConsumerStatefulWidget {
 }
 
 class _HomeViewState extends ConsumerState<HomeView> {
-  final _searchController = TextEditingController();
+  final _scrollController = ScrollController();
 
   @override
   void dispose() {
-    _searchController.dispose();
+    _scrollController.dispose();
     super.dispose();
+  }
+
+  void _scrollToTop() {
+    if (!_scrollController.hasClients) return;
+    unawaited(
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      ),
+    );
   }
 
   void _openMedia(Media media) {
@@ -42,187 +50,44 @@ class _HomeViewState extends ConsumerState<HomeView> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(homeScrollToTopSignalProvider, (_, _) => _scrollToTop());
     final l10n = AppLocalizations.of(context);
     final feedAsync = ref.watch(homeFeedProvider);
-    final searchQuery = ref.watch(homeSearchQueryProvider);
-    final activePreset =
-        ref.watch(themePresetViewModelProvider).asData?.value ??
-        AppThemePreset.netflix;
 
-    return FocusTraversalGroup(
-      policy: OrderedTraversalPolicy(),
-      child: Column(
-        children: [
-          FocusTraversalOrder(
-            order: const NumericFocusOrder(2),
-            child: _HomeTopBar(
-              searchController: _searchController,
-              searchQuery: searchQuery,
-              activePreset: activePreset,
-              onSearchChanged: (value) {
-                ref.read(homeSearchQueryProvider.notifier).setQuery(value);
-              },
-              onClearSearch: () {
-                _searchController.clear();
-                ref.read(homeSearchQueryProvider.notifier).clear();
-              },
-              onSelectTheme: (preset) {
-                unawaited(
-                  ref
-                      .read(themePresetViewModelProvider.notifier)
-                      .setPreset(preset),
-                );
-              },
-              onRefresh: () => ref.invalidate(homeFeedProvider),
-            ),
-          ),
-          Expanded(
-            child: FocusTraversalOrder(
-              order: const NumericFocusOrder(1),
-              child: feedAsync.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (error, _) => ErrorView(
-                  message: l10n.genericError(error.toString()),
-                  onRetry: () => ref.invalidate(homeFeedProvider),
-                ),
-                data: (feed) {
-                  if (feed.isEmpty) {
-                    return _EmptyState(
-                      icon: Icons.movie_creation_outlined,
-                      title: l10n.emptyCatalogTitle,
-                      subtitle: l10n.emptyCatalogSubtitle,
-                      onRefresh: () => ref.invalidate(homeFeedProvider),
-                    );
-                  }
-
-                  if (searchQuery.trim().isNotEmpty) {
-                    final results = feed.search(searchQuery);
-                    if (results.isEmpty) {
-                      return _EmptyState(
-                        icon: Icons.search_off_rounded,
-                        title: l10n.emptySearchTitle,
-                        subtitle: l10n.emptySearchSubtitle,
-                      );
-                    }
-                    return _SearchResultsGrid(
-                      results: results,
-                      progressByMediaId: feed.progressByMediaId,
-                      onTapMedia: _openMedia,
-                    );
-                  }
-
-                  return _CatalogScrollView(feed: feed, onTapMedia: _openMedia);
-                },
-              ),
-            ),
-          ),
-        ],
+    return feedAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, _) => ErrorView(
+        message: l10n.genericError(error.toString()),
+        onRetry: () => ref.invalidate(homeFeedProvider),
       ),
+      data: (feed) {
+        if (feed.isEmpty) {
+          return _EmptyState(
+            icon: Icons.movie_creation_outlined,
+            title: l10n.emptyCatalogTitle,
+            subtitle: l10n.emptyCatalogSubtitle,
+            onRefresh: () => ref.invalidate(homeFeedProvider),
+          );
+        }
+
+        return _CatalogScrollView(
+          controller: _scrollController,
+          feed: feed,
+          onTapMedia: _openMedia,
+        );
+      },
     );
-  }
-}
-
-class _HomeTopBar extends StatelessWidget {
-  const _HomeTopBar({
-    required this.searchController,
-    required this.searchQuery,
-    required this.activePreset,
-    required this.onSearchChanged,
-    required this.onClearSearch,
-    required this.onSelectTheme,
-    required this.onRefresh,
-  });
-
-  final TextEditingController searchController;
-  final String searchQuery;
-  final AppThemePreset activePreset;
-  final ValueChanged<String> onSearchChanged;
-  final VoidCallback onClearSearch;
-  final ValueChanged<AppThemePreset> onSelectTheme;
-  final VoidCallback onRefresh;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: TvTextField(
-                controller: searchController,
-                onChanged: onSearchChanged,
-                decoration: InputDecoration(
-                  hintText: l10n.searchHint,
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  suffixIcon: searchQuery.isNotEmpty
-                      ? IconButton(
-                          onPressed: onClearSearch,
-                          icon: const Icon(Icons.close_rounded),
-                        )
-                      : null,
-                  isDense: true,
-                  filled: true,
-                  fillColor: theme.colorScheme.surfaceContainerHigh,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          PopupMenuButton<AppThemePreset>(
-            tooltip: l10n.themeSectionTitle,
-            initialValue: activePreset,
-            onSelected: onSelectTheme,
-            itemBuilder: (context) => [
-              for (final preset in AppThemePreset.values)
-                CheckedPopupMenuItem<AppThemePreset>(
-                  value: preset,
-                  checked: preset == activePreset,
-                  child: Text(_presetLabel(preset, l10n)),
-                ),
-            ],
-            child: Chip(
-              avatar: Icon(
-                Icons.palette_outlined,
-                size: 18,
-                color: theme.colorScheme.primary,
-              ),
-              label: Text(_presetLabel(activePreset, l10n)),
-            ),
-          ),
-          const SizedBox(width: 8),
-          IconButton(
-            tooltip: l10n.refresh,
-            onPressed: onRefresh,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-        ],
-      ),
-    );
-  }
-
-  static String _presetLabel(AppThemePreset preset, AppLocalizations l10n) {
-    return switch (preset) {
-      AppThemePreset.infuse => l10n.themePresetInfuse,
-      AppThemePreset.netflix => l10n.themePresetNetflix,
-      AppThemePreset.plex => l10n.themePresetPlex,
-      AppThemePreset.mubi => l10n.themePresetMubi,
-      AppThemePreset.googleTv => l10n.themePresetGoogleTv,
-    };
   }
 }
 
 class _CatalogScrollView extends StatelessWidget {
-  const _CatalogScrollView({required this.feed, required this.onTapMedia});
+  const _CatalogScrollView({
+    required this.controller,
+    required this.feed,
+    required this.onTapMedia,
+  });
 
+  final ScrollController controller;
   final HomeFeed feed;
   final ValueChanged<Media> onTapMedia;
 
@@ -233,7 +98,8 @@ class _CatalogScrollView extends StatelessWidget {
     final featured = feed.featured;
 
     return ListView(
-      padding: const EdgeInsets.only(bottom: 32),
+      controller: controller,
+      padding: EdgeInsets.only(top: tokens.heroFullBleed ? 0 : 16, bottom: 32),
       children: [
         if (featured != null)
           _HeroBanner(
@@ -573,66 +439,6 @@ class _MediaCarouselSection extends StatelessWidget {
                 onTap: () => onTapMedia(media),
               );
             },
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _SearchResultsGrid extends StatelessWidget {
-  const _SearchResultsGrid({
-    required this.results,
-    required this.progressByMediaId,
-    required this.onTapMedia,
-  });
-
-  final List<Media> results;
-  final Map<String, Progress> progressByMediaId;
-  final ValueChanged<Media> onTapMedia;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    final tokens = CinematexThemeTokens.of(context);
-    final landscape = tokens.useLandscapeCards();
-
-    return CustomScrollView(
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-          sliver: SliverToBoxAdapter(
-            child: Text(
-              l10n.sectionSearchResults(results.length),
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-        ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
-          sliver: SliverGrid(
-            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: landscape ? 300 : 190,
-              mainAxisSpacing: 16,
-              crossAxisSpacing: 16,
-              childAspectRatio: landscape ? 1.38 : 0.57,
-            ),
-            delegate: SliverChildBuilderDelegate((context, index) {
-              final media = results[index];
-              final progress = media.id != null
-                  ? progressByMediaId[media.id!]
-                  : null;
-              return MediaPosterCard(
-                media: media,
-                progress: progress,
-                width: double.infinity,
-                landscape: landscape,
-                onTap: () => onTapMedia(media),
-              );
-            }, childCount: results.length),
           ),
         ),
       ],

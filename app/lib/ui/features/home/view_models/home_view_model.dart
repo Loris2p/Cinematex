@@ -37,3 +37,17 @@ final homeSearchQueryProvider =
     NotifierProvider<HomeSearchQueryViewModel, String>(
       HomeSearchQueryViewModel.new,
     );
+
+/// Monotonic signal incremented when the user taps Home while already on Home
+/// to scroll the catalog back to the top.
+class HomeScrollToTopSignal extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void trigger() {
+    state = state + 1;
+  }
+}
+
+final homeScrollToTopSignalProvider =
+    NotifierProvider<HomeScrollToTopSignal, int>(HomeScrollToTopSignal.new);

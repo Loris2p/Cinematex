@@ -11,13 +11,16 @@ import '../l10n/generated/app_localizations.dart';
 import '../ui/core/widgets/adaptive_scaffold.dart';
 import '../ui/features/auth/view_models/auth_view_model.dart';
 import '../ui/features/auth/views/login_view.dart';
+import '../ui/features/home/view_models/home_view_model.dart';
 import '../ui/features/home/views/home_view.dart';
 import '../ui/features/home/views/media_category_view.dart';
+import '../ui/features/home/views/search_view.dart';
 import '../ui/features/media_detail/views/media_detail_view.dart';
 import '../ui/features/player/view_models/player_progress_tracker.dart';
 import '../ui/features/player/views/player_view.dart';
 import '../ui/features/profiles/view_models/profiles_view_model.dart';
 import '../ui/features/profiles/views/profile_picker_view.dart';
+import '../ui/features/requests/view_models/requests_view_model.dart';
 import '../ui/features/requests/views/requests_view.dart';
 import '../ui/features/settings/views/settings_view.dart';
 
@@ -29,6 +32,7 @@ final class AppRoutes {
   static const String login = '/login';
   static const String profiles = '/profiles';
   static const String home = '/home';
+  static const String search = '/search';
   static const String movies = '/movies';
   static const String series = '/series';
   static const String mediaDetail = '/media/:id';
@@ -127,6 +131,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: AppRoutes.home,
                 builder: (context, state) => const HomeView(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.search,
+                builder: (context, state) => const SearchView(),
               ),
             ],
           ),
@@ -255,56 +267,72 @@ class _AppShell extends ConsumerWidget {
       child: AdaptiveScaffold(
         selectedIndex: navigationShell.currentIndex,
         onDestinationSelected: (index) {
+          final isAlreadyHome = index == 0 && navigationShell.currentIndex == 0;
           navigationShell.goBranch(
             index,
             initialLocation: index == navigationShell.currentIndex,
           );
+          if (isAlreadyHome) {
+            ref.read(homeScrollToTopSignalProvider.notifier).trigger();
+          }
         },
         leading: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
+          padding: const EdgeInsets.symmetric(vertical: 8),
           child: Icon(
             Icons.movie_filter_rounded,
             color: theme.colorScheme.primary,
             size: 32,
           ),
         ),
-        trailing: Expanded(
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: IconButton(
-                tooltip: l10n.switchProfile,
-                onPressed: () {
-                  unawaited(
-                    ref
-                        .read(activeProfileViewModelProvider.notifier)
-                        .clearProfile(),
-                  );
-                },
-                icon: CircleAvatar(
-                  radius: 18,
-                  backgroundColor: theme.colorScheme.primaryContainer,
-                  foregroundColor: theme.colorScheme.onPrimaryContainer,
-                  child: initial != null
-                      ? Text(
-                          initial,
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: theme.colorScheme.onPrimaryContainer,
-                          ),
-                        )
-                      : const Icon(Icons.person_rounded, size: 20),
-                ),
-              ),
-            ),
+        footerLeadingActions: [
+          AdaptiveRailFooterAction(
+            label: l10n.refresh,
+            icon: Icons.refresh_rounded,
+            onTap: () {
+              ref.invalidate(homeFeedProvider);
+              ref.invalidate(profileRequestsProvider);
+            },
           ),
-        ),
+        ],
+        footerTrailingActions: [
+          AdaptiveRailFooterAction(
+            label: activeProfile?.name.trim().isNotEmpty == true
+                ? activeProfile!.name.trim()
+                : l10n.switchProfile,
+            tooltip: l10n.switchProfile,
+            customIcon: CircleAvatar(
+              radius: 14,
+              backgroundColor: theme.colorScheme.primaryContainer,
+              foregroundColor: theme.colorScheme.onPrimaryContainer,
+              child: initial != null
+                  ? Text(
+                      initial,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: theme.colorScheme.onPrimaryContainer,
+                      ),
+                    )
+                  : const Icon(Icons.person_rounded, size: 16),
+            ),
+            onTap: () {
+              unawaited(
+                ref
+                    .read(activeProfileViewModelProvider.notifier)
+                    .clearProfile(),
+              );
+            },
+          ),
+        ],
         destinations: [
           AdaptiveDestination(
             label: l10n.navHome,
             icon: Icons.home_outlined,
             selectedIcon: Icons.home_rounded,
+          ),
+          AdaptiveDestination(
+            label: l10n.navSearch,
+            icon: Icons.search_outlined,
+            selectedIcon: Icons.search_rounded,
           ),
           AdaptiveDestination(
             label: l10n.navMovies,
@@ -325,6 +353,7 @@ class _AppShell extends ConsumerWidget {
             label: l10n.navSettings,
             icon: Icons.settings_outlined,
             selectedIcon: Icons.settings_rounded,
+            isFooter: true,
           ),
         ],
         body: navigationShell,

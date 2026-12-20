@@ -25,6 +25,7 @@
   "noProfilesSubtitle": "Add a profile from the Cinematex admin CLI.",
   "switchProfile": "Switch profile",
   "navHome": "Home",
+  "navSearch": "Search",
   "navMovies": "Movies",
   "navSeries": "Series",
   "navRequests": "Requests",

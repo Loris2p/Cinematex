@@ -32,6 +32,7 @@
   "noProfilesSubtitle": "Ajoutez un profil depuis le CLI d'administration Cinematex.",
   "switchProfile": "Changer de profil",
   "navHome": "Accueil",
+  "navSearch": "Recherche",
   "navMovies": "Films",
   "navSeries": "Séries",
   "navRequests": "Demandes",

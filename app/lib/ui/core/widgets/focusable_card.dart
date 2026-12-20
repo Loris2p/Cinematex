@@ -10,6 +10,7 @@ class FocusableCard extends StatefulWidget {
     super.key,
     required this.child,
     this.onPressed,
+    this.focusNode,
     this.autofocus = false,
     this.borderRadius,
     this.focusColor,
@@ -20,6 +21,7 @@ class FocusableCard extends StatefulWidget {
 
   final Widget child;
   final VoidCallback? onPressed;
+  final FocusNode? focusNode;
   final bool autofocus;
   final BorderRadius? borderRadius;
   final Color? focusColor;
@@ -48,6 +50,7 @@ class _FocusableCardState extends State<FocusableCard> {
         widget.backgroundColor ?? colorScheme.surfaceContainerHigh;
 
     return FocusableActionDetector(
+      focusNode: widget.focusNode,
       autofocus: widget.autofocus,
       enabled: widget.onPressed != null,
       shortcuts: const <ShortcutActivator, Intent>{

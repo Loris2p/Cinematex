@@ -295,7 +295,7 @@ CinematexThemeTokens _tokensFor(AppThemePreset preset) {
       sectionHeaderUppercase: false,
       showSectionCounts: true,
       showRailDivider: true,
-      railExtendedBreakpoint: 880,
+      railExtendedBreakpoint: 1280,
     ),
     AppThemePreset.mubi => const CinematexThemeTokens(
       preset: AppThemePreset.mubi,
@@ -376,6 +376,7 @@ ThemeData _buildDarkTheme({
       backgroundColor: surface,
       indicatorColor: primary.withValues(alpha: 0.2),
       selectedIconTheme: IconThemeData(color: primary),
+      minExtendedWidth: 184,
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: surface,
@@ -400,6 +401,7 @@ ThemeData _buildGoogleTvTheme(CinematexThemeTokens tokens) {
         borderRadius: BorderRadius.circular(tokens.cardRadius),
       ),
     ),
+    navigationRailTheme: const NavigationRailThemeData(minExtendedWidth: 184),
     extensions: [tokens],
   );
 }

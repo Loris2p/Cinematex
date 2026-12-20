@@ -416,11 +416,11 @@ class _TvPlayerOverlayState extends State<TvPlayerOverlay> {
     final remainingSec = durationSec > 0
         ? (durationSec - displayPosSec).clamp(0, durationSec)
         : 0;
+    final now = DateTime.now();
+    final currentTimeText = _formatClockTime(now);
     final endsAtText = durationSec > 0
         ? l10n.endsAtLabel(
-            _formatClockTime(
-              DateTime.now().add(Duration(seconds: remainingSec)),
-            ),
+            _formatClockTime(now.add(Duration(seconds: remainingSec))),
           )
         : null;
 
@@ -539,23 +539,40 @@ class _TvPlayerOverlayState extends State<TvPlayerOverlay> {
                                 ],
                               ),
                             ),
-                            if (endsAtText != null)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.55),
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: Text(
-                                  endsAtText,
-                                  style: theme.textTheme.labelLarge?.copyWith(
-                                    color: Colors.white.withValues(alpha: 0.9),
-                                  ),
-                                ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
                               ),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.55),
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    currentTimeText,
+                                    style: theme.textTheme.titleMedium
+                                        ?.copyWith(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                  ),
+                                  if (endsAtText != null)
+                                    Text(
+                                      endsAtText,
+                                      style: theme.textTheme.labelMedium
+                                          ?.copyWith(
+                                            color: Colors.white.withValues(
+                                              alpha: 0.78,
+                                            ),
+                                          ),
+                                    ),
+                                ],
+                              ),
+                            ),
                           ],
                         ),
                         const Spacer(),
@@ -567,15 +584,19 @@ class _TvPlayerOverlayState extends State<TvPlayerOverlay> {
                           focused: _uiState.zone == TvOverlayZone.timeline,
                           isPreviewing: _uiState.pendingSeekSec != null,
                         ),
-                        const SizedBox(height: 16),
-                        // Tier 2: Action Row (4-5 crisp pill buttons)
+                        const SizedBox(height: 4),
+                        // Tier 2: Action Row (compact pill buttons)
                         Row(
                           children: [
                             for (var i = 0; i < actions.length; i++) ...[
-                              if (i > 0) const SizedBox(width: 12),
+                              if (i > 0) const SizedBox(width: 10),
                               _TvActionPill(
                                 icon: _iconForAction(actions[i]),
                                 label: _labelForAction(actions[i], l10n),
+                                reserveLabels:
+                                    actions[i] == TvPlayerAction.playPause
+                                    ? ['Pause', l10n.playButton]
+                                    : const [],
                                 focused:
                                     _uiState.zone == TvOverlayZone.actions &&
                                     _uiState.actionIndex == i,
@@ -979,7 +1000,7 @@ class _TvTimelineBar extends StatelessWidget {
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 120),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
       decoration: BoxDecoration(
         color: focused
             ? Colors.white.withValues(alpha: 0.12)
@@ -993,6 +1014,25 @@ class _TvTimelineBar extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          Row(
+            children: [
+              Text(
+                formatPlaybackTime(positionSec),
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '-${formatPlaybackTime(remainingSec)}',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: Colors.white.withValues(alpha: 0.78),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
           LayoutBuilder(
             builder: (context, constraints) {
               final width = constraints.maxWidth;
@@ -1058,25 +1098,6 @@ class _TvTimelineBar extends StatelessWidget {
               );
             },
           ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Text(
-                formatPlaybackTime(positionSec),
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                '-${formatPlaybackTime(remainingSec)}',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: Colors.white.withValues(alpha: 0.78),
-                ),
-              ),
-            ],
-          ),
         ],
       ),
     );
@@ -1088,28 +1109,34 @@ class _TvActionPill extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.focused,
+    this.reserveLabels = const [],
   });
 
   final IconData icon;
   final String label;
   final bool focused;
+  final List<String> reserveLabels;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final labelStyle = theme.textTheme.labelMedium?.copyWith(
+      color: focused ? colorScheme.onPrimary : Colors.white,
+      fontWeight: FontWeight.w600,
+    );
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 110),
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
       decoration: BoxDecoration(
         color: focused
             ? colorScheme.primary
             : Colors.white.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(28),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(
           color: focused ? Colors.white : Colors.white.withValues(alpha: 0.2),
-          width: 2,
+          width: 1.5,
         ),
       ),
       child: Row(
@@ -1117,17 +1144,27 @@ class _TvActionPill extends StatelessWidget {
         children: [
           Icon(
             icon,
-            size: 22,
+            size: 18,
             color: focused ? colorScheme.onPrimary : Colors.white,
           ),
-          const SizedBox(width: 8),
-          Text(
-            label,
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: focused ? colorScheme.onPrimary : Colors.white,
-              fontWeight: FontWeight.w600,
+          const SizedBox(width: 6),
+          if (reserveLabels.isEmpty)
+            Text(label, style: labelStyle)
+          else
+            Stack(
+              alignment: Alignment.center,
+              children: [
+                for (final reserved in reserveLabels)
+                  Visibility(
+                    visible: false,
+                    maintainSize: true,
+                    maintainAnimation: true,
+                    maintainState: true,
+                    child: Text(reserved, style: labelStyle),
+                  ),
+                Text(label, style: labelStyle),
+              ],
             ),
-          ),
         ],
       ),
     );

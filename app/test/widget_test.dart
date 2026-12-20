@@ -11,6 +11,7 @@ import 'package:cinematex_app/ui/features/auth/view_models/auth_view_model.dart'
 import 'package:cinematex_app/ui/features/home/view_models/home_view_model.dart';
 import 'package:cinematex_app/ui/features/profiles/view_models/profiles_view_model.dart';
 import 'package:cinematex_core/cinematex_core.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -226,6 +227,127 @@ void main() {
       );
       expect(find.byType(NavigationRail), findsOneWidget);
       expect(find.byType(NavigationBar), findsNothing);
+
+      await tester.binding.setSurfaceSize(null);
+    },
+  );
+
+  testWidgets(
+    'AdaptiveScaffold expands NavigationRail dynamically on D-pad focus',
+    (tester) async {
+      const destinations = [
+        AdaptiveDestination(
+          label: 'Accueil',
+          icon: Icons.home_outlined,
+          selectedIcon: Icons.home,
+        ),
+        AdaptiveDestination(
+          label: 'Paramètres',
+          icon: Icons.settings_outlined,
+          selectedIcon: Icons.settings,
+        ),
+      ];
+
+      await tester.binding.setSurfaceSize(const Size(960, 540));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildCinematexTheme(AppThemePreset.plex),
+          home: AdaptiveScaffold(
+            selectedIndex: 0,
+            onDestinationSelected: (_) {},
+            destinations: destinations,
+            body: Center(
+              child: FilledButton(
+                autofocus: true,
+                onPressed: () {},
+                child: const Text('Play'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      NavigationRail rail() =>
+          tester.widget<NavigationRail>(find.byType(NavigationRail));
+
+      expect(rail().extended, isFalse);
+      expect(rail().labelType, NavigationRailLabelType.none);
+
+      // Focus moves from body to rail via left D-pad arrow.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(rail().extended, isTrue);
+
+      // Focus returns to body via right D-pad arrow.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(rail().extended, isFalse);
+
+      await tester.binding.setSurfaceSize(null);
+    },
+  );
+
+  testWidgets(
+    'AdaptiveScaffold orders rail footer as Reload -> Settings -> Profile',
+    (tester) async {
+      var selectedIndex = 0;
+      var reloadCount = 0;
+
+      await tester.binding.setSurfaceSize(const Size(960, 540));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildCinematexTheme(AppThemePreset.plex),
+          home: AdaptiveScaffold(
+            selectedIndex: selectedIndex,
+            onDestinationSelected: (i) => selectedIndex = i,
+            footerLeadingActions: [
+              AdaptiveRailFooterAction(
+                label: 'Actualiser',
+                icon: Icons.refresh_rounded,
+                onTap: () => reloadCount++,
+              ),
+            ],
+            footerTrailingActions: [
+              AdaptiveRailFooterAction(
+                label: 'Loris',
+                icon: Icons.person_rounded,
+                onTap: () {},
+              ),
+            ],
+            destinations: const [
+              AdaptiveDestination(
+                label: 'Accueil',
+                icon: Icons.home_outlined,
+                selectedIcon: Icons.home_rounded,
+              ),
+              AdaptiveDestination(
+                label: 'Paramètres',
+                icon: Icons.settings_outlined,
+                selectedIcon: Icons.settings_rounded,
+                isFooter: true,
+              ),
+            ],
+            body: const SizedBox.shrink(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final reloadY = tester.getCenter(find.byIcon(Icons.refresh_rounded)).dy;
+      final settingsY = tester
+          .getCenter(find.byIcon(Icons.settings_outlined))
+          .dy;
+      final profileY = tester.getCenter(find.byIcon(Icons.person_rounded)).dy;
+
+      expect(reloadY, lessThan(settingsY));
+      expect(settingsY, lessThan(profileY));
+
+      await tester.tap(find.byIcon(Icons.refresh_rounded));
+      expect(reloadCount, 1);
+
+      await tester.tap(find.byIcon(Icons.settings_outlined));
+      expect(selectedIndex, 1);
 
       await tester.binding.setSurfaceSize(null);
     },

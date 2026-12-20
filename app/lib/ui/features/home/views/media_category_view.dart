@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../l10n/generated/app_localizations.dart';
 import '../../../../routing/app_router.dart';
-import '../../../core/platform/tv_text_input.dart';
 import '../../../core/theme/app_theme_preset.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/media_poster_card.dart';
@@ -25,15 +24,6 @@ class MediaCategoryView extends ConsumerStatefulWidget {
 }
 
 class _MediaCategoryViewState extends ConsumerState<MediaCategoryView> {
-  final _searchController = TextEditingController();
-  String _query = '';
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
-  }
-
   void _openMedia(Media media) {
     final id = media.id;
     if (id == null || id.isEmpty) return;
@@ -76,45 +66,6 @@ class _MediaCategoryViewState extends ConsumerState<MediaCategoryView> {
                       letterSpacing: tokens.sectionHeaderUppercase ? 2.0 : null,
                     ),
                   ),
-                  const SizedBox(width: 20),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 360),
-                        child: TvTextField(
-                          controller: _searchController,
-                          onChanged: (value) => setState(() => _query = value),
-                          decoration: InputDecoration(
-                            hintText: l10n.searchHint,
-                            prefixIcon: const Icon(Icons.search_rounded),
-                            suffixIcon: _query.isNotEmpty
-                                ? IconButton(
-                                    onPressed: () {
-                                      _searchController.clear();
-                                      setState(() => _query = '');
-                                    },
-                                    icon: const Icon(Icons.close_rounded),
-                                  )
-                                : null,
-                            isDense: true,
-                            filled: true,
-                            fillColor: theme.colorScheme.surfaceContainerHigh,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: BorderSide.none,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    tooltip: l10n.refresh,
-                    onPressed: () => ref.invalidate(homeFeedProvider),
-                    icon: const Icon(Icons.refresh_rounded),
-                  ),
                 ],
               ),
             ),
@@ -129,17 +80,7 @@ class _MediaCategoryViewState extends ConsumerState<MediaCategoryView> {
                   onRetry: () => ref.invalidate(homeFeedProvider),
                 ),
                 data: (feed) {
-                  final allItems = isMovie ? feed.movies : feed.series;
-                  final trimmed = _query.trim().toLowerCase();
-                  final items = trimmed.isEmpty
-                      ? allItems
-                      : allItems
-                            .where(
-                              (m) =>
-                                  m.title.toLowerCase().contains(trimmed) ||
-                                  m.overview.toLowerCase().contains(trimmed),
-                            )
-                            .toList();
+                  final items = isMovie ? feed.movies : feed.series;
 
                   if (items.isEmpty) {
                     return Center(
@@ -149,26 +90,20 @@ class _MediaCategoryViewState extends ConsumerState<MediaCategoryView> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(
-                              trimmed.isEmpty
-                                  ? (isMovie
-                                        ? Icons.movie_creation_outlined
-                                        : Icons.tv_off_rounded)
-                                  : Icons.search_off_rounded,
+                              isMovie
+                                  ? Icons.movie_creation_outlined
+                                  : Icons.tv_off_rounded,
                               size: 52,
                               color: theme.colorScheme.onSurfaceVariant,
                             ),
                             const SizedBox(height: 14),
                             Text(
-                              trimmed.isEmpty
-                                  ? l10n.emptyCatalogTitle
-                                  : l10n.emptySearchTitle,
+                              l10n.emptyCatalogTitle,
                               style: theme.textTheme.titleLarge,
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              trimmed.isEmpty
-                                  ? l10n.emptyCatalogSubtitle
-                                  : l10n.emptySearchSubtitle,
+                              l10n.emptyCatalogSubtitle,
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),
@@ -180,12 +115,10 @@ class _MediaCategoryViewState extends ConsumerState<MediaCategoryView> {
                     );
                   }
 
-                  final continueItems = trimmed.isEmpty
-                      ? feed.continueWatching
-                            .map((e) => e.media)
-                            .where((m) => m.type == widget.type)
-                            .toList()
-                      : const <Media>[];
+                  final continueItems = feed.continueWatching
+                      .map((e) => e.media)
+                      .where((m) => m.type == widget.type)
+                      .toList();
 
                   final landscapeGrid = tokens.useLandscapeCards();
                   final continueLandscape = tokens.useLandscapeCards(

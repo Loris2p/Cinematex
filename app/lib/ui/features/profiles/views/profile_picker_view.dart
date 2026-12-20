@@ -13,11 +13,37 @@ import '../view_models/profiles_view_model.dart';
 
 /// *"Who's watching?"* screen listing profiles from Firestore with D-Pad,
 /// keyboard, mouse and touch support.
-class ProfilePickerView extends ConsumerWidget {
+class ProfilePickerView extends ConsumerStatefulWidget {
   const ProfilePickerView({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProfilePickerView> createState() => _ProfilePickerViewState();
+}
+
+class _ProfilePickerViewState extends ConsumerState<ProfilePickerView> {
+  final FocusNode _firstProfileFocusNode = FocusNode(
+    debugLabel: 'FirstProfileTile',
+  );
+  bool _didFocusFirstProfile = false;
+
+  @override
+  void dispose() {
+    _firstProfileFocusNode.dispose();
+    super.dispose();
+  }
+
+  void _ensureFirstProfileFocused() {
+    if (_didFocusFirstProfile) return;
+    _didFocusFirstProfile = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _firstProfileFocusNode.canRequestFocus) {
+        _firstProfileFocusNode.requestFocus();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final profilesAsync = ref.watch(profilesProvider);
@@ -103,6 +129,7 @@ class ProfilePickerView extends ConsumerWidget {
                               );
                             }
 
+                            _ensureFirstProfileFocused();
                             return SingleChildScrollView(
                               child: Wrap(
                                 spacing: 20,
@@ -112,6 +139,9 @@ class ProfilePickerView extends ConsumerWidget {
                                   for (var i = 0; i < profiles.length; i++)
                                     _ProfileTile(
                                       profile: profiles[i],
+                                      focusNode: i == 0
+                                          ? _firstProfileFocusNode
+                                          : null,
                                       autofocus: i == 0,
                                       onSelect: () {
                                         unawaited(
@@ -155,11 +185,13 @@ class ProfilePickerView extends ConsumerWidget {
 class _ProfileTile extends StatelessWidget {
   const _ProfileTile({
     required this.profile,
+    this.focusNode,
     required this.autofocus,
     required this.onSelect,
   });
 
   final Profile profile;
+  final FocusNode? focusNode;
   final bool autofocus;
   final VoidCallback onSelect;
 
@@ -177,6 +209,7 @@ class _ProfileTile extends StatelessWidget {
     return SizedBox(
       width: 168,
       child: FocusableCard(
+        focusNode: focusNode,
         autofocus: autofocus,
         onPressed: onSelect,
         padding: const EdgeInsets.all(16),
