@@ -13,6 +13,8 @@ final class AppPreferencesStorage {
   static const String _ftpPortKey = 'cinematex_ftp_port';
   static const String _ftpPrefixKey = 'cinematex_ftp_prefix';
   static const String _hdrModeKey = 'cinematex_hdr_mode';
+  static const String _dismissedUpdateVersionKey =
+      'cinematex_dismissed_update_version';
 
   final SharedPreferencesAsync _prefs;
 
@@ -58,4 +60,10 @@ final class AppPreferencesStorage {
   Future<String?> readHdrMode() => _prefs.getString(_hdrModeKey);
 
   Future<void> saveHdrMode(String mode) => _prefs.setString(_hdrModeKey, mode);
+
+  Future<String?> readDismissedUpdateVersion() =>
+      _prefs.getString(_dismissedUpdateVersionKey);
+
+  Future<void> saveDismissedUpdateVersion(String version) =>
+      _prefs.setString(_dismissedUpdateVersionKey, version);
 }

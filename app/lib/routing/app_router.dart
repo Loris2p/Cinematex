@@ -6,9 +6,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../data/services/app_update_service.dart';
 import '../data/services/core_providers.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../ui/core/widgets/adaptive_scaffold.dart';
+import '../ui/core/widgets/app_update_dialog.dart';
 import '../ui/features/auth/view_models/auth_view_model.dart';
 import '../ui/features/auth/views/login_view.dart';
 import '../ui/features/home/view_models/home_view_model.dart';
@@ -238,13 +240,58 @@ class _SplashView extends ConsumerWidget {
   }
 }
 
-class _AppShell extends ConsumerWidget {
+class _AppShell extends ConsumerStatefulWidget {
   const _AppShell({required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<_AppShell> {
+  String? _promptedVersion;
+
+  void _maybeShowUpdateDialog(AppUpdateCheckResult? result) {
+    if (!mounted || result == null || !result.shouldPrompt) return;
+    final key = '${result.severity.name}:${result.latestVersion}';
+    if (_promptedVersion == key) return;
+    _promptedVersion = key;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final isRequired = result.severity == AppUpdateSeverity.required;
+      unawaited(
+        showDialog<void>(
+          context: context,
+          barrierDismissible: !isRequired,
+          builder: (dialogContext) => AppUpdateDialog(
+            result: result,
+            onDismissOptional: () {
+              unawaited(
+                ref
+                    .read(appUpdateViewModelProvider.notifier)
+                    .dismissOptionalUpdate(),
+              );
+            },
+          ),
+        ),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final navigationShell = widget.navigationShell;
+    ref.listen<AsyncValue<AppUpdateCheckResult?>>(appUpdateViewModelProvider, (
+      _,
+      next,
+    ) {
+      _maybeShowUpdateDialog(next.asData?.value);
+    });
+    final initialUpdate = ref.watch(appUpdateViewModelProvider).asData?.value;
+    _maybeShowUpdateDialog(initialUpdate);
+
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final activeProfile = ref

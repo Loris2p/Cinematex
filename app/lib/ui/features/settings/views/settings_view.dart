@@ -4,6 +4,7 @@ import 'package:cinematex_core/cinematex_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../data/services/app_update_service.dart';
 import '../../../../data/services/core_providers.dart';
 import '../../../../data/services/playback_preferences.dart';
 import '../../../../l10n/generated/app_localizations.dart';
@@ -86,6 +87,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         HdrDisplayMode.auto;
     final ftpConfig = ref.watch(ftpConfigViewModelProvider).asData?.value;
     final version = ref.watch(appVersionProvider).asData?.value ?? '';
+    final updateAsync = ref.watch(appUpdateViewModelProvider);
     if (ftpConfig != null) {
       _syncFtpControllers(ftpConfig);
     }
@@ -310,6 +312,14 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
           ),
         ),
         const SizedBox(height: 16),
+        _AppVersionCard(
+          version: version,
+          updateAsync: updateAsync,
+          onRecheck: () {
+            unawaited(ref.read(appUpdateViewModelProvider.notifier).recheck());
+          },
+        ),
+        const SizedBox(height: 16),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -367,5 +377,129 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
       HdrDisplayMode.forceSdr => l10n.hdrModeForceSdr,
       HdrDisplayMode.hdr => l10n.hdrModeHdr,
     };
+  }
+}
+
+class _AppVersionCard extends StatelessWidget {
+  const _AppVersionCard({
+    required this.version,
+    required this.updateAsync,
+    required this.onRecheck,
+  });
+
+  final String version;
+  final AsyncValue<AppUpdateCheckResult?> updateAsync;
+  final VoidCallback onRecheck;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final isLoading = updateAsync.isLoading;
+    final result = updateAsync.asData?.value;
+
+    final (
+      IconData statusIcon,
+      Color statusColor,
+      String statusText,
+    ) = switch (result?.severity) {
+      AppUpdateSeverity.upToDate => (
+        Icons.check_circle_outline_rounded,
+        theme.colorScheme.primary,
+        l10n.updateUpToDate,
+      ),
+      AppUpdateSeverity.optional => (
+        Icons.new_releases_rounded,
+        theme.colorScheme.primary,
+        l10n.updateAvailableStatus(formatDisplayVersion(result!.latestVersion)),
+      ),
+      AppUpdateSeverity.required => (
+        Icons.system_update_rounded,
+        theme.colorScheme.error,
+        l10n.updateAvailableStatus(formatDisplayVersion(result!.latestVersion)),
+      ),
+      null => (
+        Icons.info_outline_rounded,
+        theme.colorScheme.onSurfaceVariant,
+        l10n.updateUnavailableStatus,
+      ),
+    };
+
+    final notes = result?.hasUpdate == true ? result?.notes?.trim() : null;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l10n.updateSectionTitle,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (version.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          '${l10n.appTitle} $version',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: isLoading ? null : onRecheck,
+                  icon: isLoading
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded, size: 18),
+                  label: Text(l10n.updateCheckButton),
+                ),
+              ],
+            ),
+            if (!isLoading) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Icon(statusIcon, size: 18, color: statusColor),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      statusText,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: statusColor,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (notes != null && notes.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  notes,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
   }
 }

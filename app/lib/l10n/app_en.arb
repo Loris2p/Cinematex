@@ -112,5 +112,15 @@
   "creditsTmdbAttribution": "Powered by TMDB — This product uses the TMDB API but is not endorsed or certified by TMDB.",
   "creditsLicense": "Apache-2.0 License — Copyright 2026 Loris2p",
   "exitAppTitle": "Quit Cinematex?",
-  "exitAppConfirm": "Quit"
+  "exitAppConfirm": "Quit",
+  "updateAvailableTitle": "Update available",
+  "updateRequiredTitle": "Update required",
+  "updateVersionSummary": "Installed: {current} — Latest: {latest}",
+  "updateRequiredHint": "This version is no longer supported. Please install the latest version to continue.",
+  "updateLaterButton": "Later",
+  "updateSectionTitle": "Application version",
+  "updateUpToDate": "Up to date",
+  "updateAvailableStatus": "Update {version} available",
+  "updateCheckButton": "Check for updates",
+  "updateUnavailableStatus": "Unable to check for updates"
 }
