@@ -7,6 +7,7 @@ final class AppPreferencesStorage {
     : _prefs = prefs ?? SharedPreferencesAsync();
 
   static const String _activeProfileIdKey = 'cinematex_active_profile_id';
+  static const String _defaultProfileIdKey = 'cinematex_default_profile_id';
   static const String _themePresetKey = 'cinematex_theme_preset';
   static const String _localeCodeKey = 'cinematex_locale_code';
   static const String _ftpHostKey = 'cinematex_ftp_host';
@@ -25,6 +26,16 @@ final class AppPreferencesStorage {
       _prefs.setString(_activeProfileIdKey, profileId);
 
   Future<void> clearActiveProfileId() => _prefs.remove(_activeProfileIdKey);
+
+  Future<String?> readDefaultProfileId() =>
+      _prefs.getString(_defaultProfileIdKey);
+
+  Future<void> saveDefaultProfileId(String? profileId) {
+    if (profileId == null || profileId.trim().isEmpty) {
+      return _prefs.remove(_defaultProfileIdKey);
+    }
+    return _prefs.setString(_defaultProfileIdKey, profileId.trim());
+  }
 
   Future<String?> readThemePreset() => _prefs.getString(_themePresetKey);
 

@@ -254,5 +254,9 @@
     }
   },
   "heroPreviousFeatured": "Programme précédent",
-  "heroNextFeatured": "Programme suivant"
+  "heroNextFeatured": "Programme suivant",
+  "defaultProfileSectionTitle": "Profil par défaut au démarrage",
+  "defaultProfileAskEveryTime": "Demander à chaque fois",
+  "defaultProfileBadge": "Par défaut",
+  "rememberDefaultProfileOption": "Définir comme profil par défaut"
 }

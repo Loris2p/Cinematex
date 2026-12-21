@@ -27,10 +27,11 @@ final class AuthRepository {
     return _authClient.signInWithPassword(email: email, password: password);
   }
 
-  /// Signs out and clears both refresh token and active profile selection.
+  /// Signs out and clears refresh token, active profile, and default profile.
   Future<void> signOut() async {
     await _authClient.signOut();
     await _preferencesStorage.clearActiveProfileId();
+    await _preferencesStorage.saveDefaultProfileId(null);
   }
 }
 

@@ -44,13 +44,26 @@ class _FakeActiveProfileViewModel extends ActiveProfileViewModel {
   Future<Profile?> build() async => _initialProfile;
 
   @override
-  Future<void> selectProfile(Profile profile) async {
+  Future<void> selectProfile(
+    Profile profile, {
+    bool setAsDefault = false,
+  }) async {
     state = AsyncData(profile);
   }
 
   @override
   Future<void> clearProfile() async {
     state = const AsyncData(null);
+  }
+}
+
+class _FakeDefaultProfileIdViewModel extends DefaultProfileIdViewModel {
+  @override
+  Future<String?> build() async => null;
+
+  @override
+  Future<void> setDefaultProfileId(String? profileId) async {
+    state = AsyncData(profileId);
   }
 }
 
@@ -87,6 +100,9 @@ void main() {
           activeProfileViewModelProvider.overrideWith(
             _FakeActiveProfileViewModel.new,
           ),
+          defaultProfileIdViewModelProvider.overrideWith(
+            _FakeDefaultProfileIdViewModel.new,
+          ),
           themePresetViewModelProvider.overrideWith(
             _FakeThemePresetViewModel.new,
           ),
@@ -108,6 +124,9 @@ void main() {
           ),
           activeProfileViewModelProvider.overrideWith(
             _FakeActiveProfileViewModel.new,
+          ),
+          defaultProfileIdViewModelProvider.overrideWith(
+            _FakeDefaultProfileIdViewModel.new,
           ),
           themePresetViewModelProvider.overrideWith(
             _FakeThemePresetViewModel.new,
@@ -157,6 +176,9 @@ void main() {
           profilesProvider.overrideWith((_) async => sampleProfiles),
           activeProfileViewModelProvider.overrideWith(
             _FakeActiveProfileViewModel.new,
+          ),
+          defaultProfileIdViewModelProvider.overrideWith(
+            _FakeDefaultProfileIdViewModel.new,
           ),
           themePresetViewModelProvider.overrideWith(
             _FakeThemePresetViewModel.new,
@@ -382,6 +404,9 @@ void main() {
           ),
           activeProfileViewModelProvider.overrideWith(
             _FakeActiveProfileViewModel.new,
+          ),
+          defaultProfileIdViewModelProvider.overrideWith(
+            _FakeDefaultProfileIdViewModel.new,
           ),
           themePresetViewModelProvider.overrideWith(
             _FakeThemePresetViewModel.new,

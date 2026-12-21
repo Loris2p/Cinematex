@@ -5,8 +5,8 @@ import '../services/app_preferences_storage.dart';
 import '../services/core_providers.dart';
 
 /// Repository for reading household profiles from Firestore and persisting the
-/// locally selected active profile ID.
-final class ProfileRepository {
+/// locally selected active and default profile IDs.
+class ProfileRepository {
   ProfileRepository({
     required this._firestoreClient,
     required this._preferencesStorage,
@@ -29,6 +29,14 @@ final class ProfileRepository {
   /// Clears the locally selected profile ID.
   Future<void> clearActiveProfileId() =>
       _preferencesStorage.clearActiveProfileId();
+
+  /// Reads the default startup profile ID from local preferences.
+  Future<String?> readDefaultProfileId() =>
+      _preferencesStorage.readDefaultProfileId();
+
+  /// Persists or clears the default startup profile ID locally.
+  Future<void> saveDefaultProfileId(String? profileId) =>
+      _preferencesStorage.saveDefaultProfileId(profileId);
 }
 
 final profileRepositoryProvider = Provider<ProfileRepository>((ref) {

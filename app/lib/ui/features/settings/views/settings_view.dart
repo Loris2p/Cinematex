@@ -78,6 +78,12 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         .watch(activeProfileViewModelProvider)
         .asData
         ?.value;
+    final profiles =
+        ref.watch(profilesProvider).asData?.value ?? const <Profile>[];
+    final defaultProfileId = ref
+        .watch(defaultProfileIdViewModelProvider)
+        .asData
+        ?.value;
     final activePreset =
         ref.watch(themePresetViewModelProvider).asData?.value ??
         AppThemePreset.blue;
@@ -102,22 +108,82 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
           ),
         ),
         const SizedBox(height: 20),
-        if (activeProfile != null)
+        if (activeProfile != null || profiles.isNotEmpty)
           Card(
-            child: ListTile(
-              leading: const Icon(Icons.person_outline_rounded),
-              title: Text(l10n.activeProfileLabel(activeProfile.name)),
-              subtitle: activeProfile.isKid ? Text(l10n.kidBadge) : null,
-              trailing: FilledButton.tonal(
-                onPressed: () {
-                  unawaited(
-                    ref
-                        .read(activeProfileViewModelProvider.notifier)
-                        .clearProfile(),
-                  );
-                },
-                child: Text(l10n.switchProfile),
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (activeProfile != null)
+                  ListTile(
+                    leading: const Icon(Icons.person_outline_rounded),
+                    title: Text(l10n.activeProfileLabel(activeProfile.name)),
+                    subtitle: activeProfile.isKid ? Text(l10n.kidBadge) : null,
+                    trailing: FilledButton.tonal(
+                      onPressed: () {
+                        unawaited(
+                          ref
+                              .read(activeProfileViewModelProvider.notifier)
+                              .clearProfile(),
+                        );
+                      },
+                      child: Text(l10n.switchProfile),
+                    ),
+                  ),
+                if (activeProfile != null && profiles.isNotEmpty)
+                  const Divider(height: 1),
+                if (profiles.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l10n.defaultProfileSectionTitle,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
+                            ChoiceChip(
+                              label: Text(l10n.defaultProfileAskEveryTime),
+                              selected: defaultProfileId == null,
+                              onSelected: (_) {
+                                unawaited(
+                                  ref
+                                      .read(
+                                        defaultProfileIdViewModelProvider
+                                            .notifier,
+                                      )
+                                      .setDefaultProfileId(null),
+                                );
+                              },
+                            ),
+                            for (final profile in profiles)
+                              if (profile.id != null && profile.id!.isNotEmpty)
+                                ChoiceChip(
+                                  label: Text(profile.name),
+                                  selected: profile.id == defaultProfileId,
+                                  onSelected: (_) {
+                                    unawaited(
+                                      ref
+                                          .read(
+                                            defaultProfileIdViewModelProvider
+                                                .notifier,
+                                          )
+                                          .setDefaultProfileId(profile.id),
+                                    );
+                                  },
+                                ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
             ),
           ),
         const SizedBox(height: 16),

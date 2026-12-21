@@ -129,5 +129,9 @@
   "remainingTimeHoursMinutes": "{hours}h {minutes}m left",
   "seasonsCount": "{count, plural, =1{1 season} other{{count} seasons}}",
   "heroPreviousFeatured": "Previous featured programme",
-  "heroNextFeatured": "Next featured programme"
+  "heroNextFeatured": "Next featured programme",
+  "defaultProfileSectionTitle": "Default startup profile",
+  "defaultProfileAskEveryTime": "Ask every time",
+  "defaultProfileBadge": "Default",
+  "rememberDefaultProfileOption": "Set as default profile"
 }
