@@ -338,5 +338,77 @@ void main() {
         expect(find.byType(ShaderMask), findsNothing);
       },
     );
+
+    testWidgets(
+      'scrolls back to top when a hero button gains focus in traditional mode',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.alwaysTraditional;
+        addTearDown(
+          () => FocusManager.instance.highlightStrategy =
+              FocusHighlightStrategy.automatic,
+        );
+
+        final feed = HomeFeed(
+          featuredItems: [movieA, seriesB],
+          continueWatching: [
+            ContinueWatchingItem(media: movieA, progress: progressA),
+          ],
+          movies: [movieA],
+          series: [seriesB],
+          progressByMediaId: {'m1': progressA},
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              homeFeedProvider.overrideWith((_) async => feed),
+              tmdbMediaDetailsProvider((
+                tmdbId: 27205,
+                type: MediaType.movie,
+                language: 'fr-FR',
+              )).overrideWith((_) async => detailsA),
+              tmdbMediaDetailsProvider((
+                tmdbId: 95396,
+                type: MediaType.series,
+                language: 'fr-FR',
+              )).overrideWith((_) async => detailsB),
+            ],
+            child: MaterialApp(
+              locale: const Locale('fr'),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              theme: buildCinematexTheme(AppThemePreset.blue),
+              home: const Scaffold(body: HomeView()),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final scrollable = tester.state<ScrollableState>(
+          find.byType(Scrollable).first,
+        );
+
+        // Save the hero button's focus node (autofocus is active initially).
+        final heroFocusNode = FocusManager.instance.primaryFocus;
+        expect(heroFocusNode, isNotNull);
+
+        // Move focus away from the hero, then scroll down.
+        heroFocusNode!.unfocus();
+        await tester.pump();
+        scrollable.position.jumpTo(280);
+        await tester.pumpAndSettle();
+        expect(scrollable.position.pixels, greaterThan(0));
+
+        // Move focus back to the hero button via D-pad.
+        heroFocusNode.requestFocus();
+        await tester.pumpAndSettle();
+
+        expect(scrollable.position.pixels, 0.0);
+      },
+    );
   });
 }

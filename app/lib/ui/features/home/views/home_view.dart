@@ -123,6 +123,7 @@ class _CatalogScrollViewState extends State<_CatalogScrollView> {
 
   int _carouselIndex = 0;
   int _slideDirection = 1;
+  bool _heroHasFocus = false;
   Media? _focusedMedia;
   Timer? _autoAdvanceTimer;
   Timer? _focusDebounce;
@@ -191,10 +192,28 @@ class _CatalogScrollViewState extends State<_CatalogScrollView> {
   }
 
   void _handleHeroFocusChange(bool hasFocus) {
+    _heroHasFocus = hasFocus;
     if (hasFocus && _focusedMedia != null) {
       _focusDebounce?.cancel();
       setState(() => _focusedMedia = null);
       _restartAutoAdvance();
+    }
+    if (hasFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_heroHasFocus || !widget.controller.hasClients) return;
+        if (FocusManager.instance.highlightMode !=
+            FocusHighlightMode.traditional) {
+          return;
+        }
+        if (widget.controller.offset <= 0) return;
+        unawaited(
+          widget.controller.animateTo(
+            0,
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+          ),
+        );
+      });
     }
   }
 

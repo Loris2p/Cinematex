@@ -28,14 +28,34 @@ class MediaDetailView extends ConsumerStatefulWidget {
 class _MediaDetailViewState extends ConsumerState<MediaDetailView> {
   int? _selectedSeason;
   bool _initialFocusRequested = false;
+  final ScrollController _scrollController = ScrollController();
   final FocusNode _primaryActionFocusNode = FocusNode(
     debugLabel: 'MediaDetailPrimaryAction',
   );
 
   @override
   void dispose() {
+    _scrollController.dispose();
     _primaryActionFocusNode.dispose();
     super.dispose();
+  }
+
+  void _scrollHeaderIntoView() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      if (FocusManager.instance.highlightMode !=
+          FocusHighlightMode.traditional) {
+        return;
+      }
+      if (_scrollController.offset <= 0) return;
+      unawaited(
+        _scrollController.animateTo(
+          0,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    });
   }
 
   void _openPlayer(PlaybackRequest request) {
@@ -86,6 +106,8 @@ class _MediaDetailViewState extends ConsumerState<MediaDetailView> {
           return _MediaDetailBody(
             detail: detail,
             selectedSeason: effectiveSeason,
+            scrollController: _scrollController,
+            onHeaderFocus: _scrollHeaderIntoView,
             primaryActionFocusNode: _primaryActionFocusNode,
             onSelectSeason: (season) {
               setState(() => _selectedSeason = season);
@@ -132,6 +154,8 @@ class _MediaDetailBody extends StatelessWidget {
   const _MediaDetailBody({
     required this.detail,
     required this.selectedSeason,
+    required this.scrollController,
+    required this.onHeaderFocus,
     required this.primaryActionFocusNode,
     required this.onSelectSeason,
     required this.onPlayMovie,
@@ -140,6 +164,8 @@ class _MediaDetailBody extends StatelessWidget {
 
   final MediaDetailState detail;
   final int? selectedSeason;
+  final ScrollController scrollController;
+  final VoidCallback onHeaderFocus;
   final FocusNode primaryActionFocusNode;
   final ValueChanged<int> onSelectSeason;
   final ValueChanged<bool> onPlayMovie;
@@ -169,6 +195,7 @@ class _MediaDetailBody extends StatelessWidget {
         primaryProgress.positionSec > 0;
 
     return CustomScrollView(
+      controller: scrollController,
       slivers: [
         SliverToBoxAdapter(
           child: SizedBox(
@@ -219,12 +246,18 @@ class _MediaDetailBody extends StatelessWidget {
                     alignment: Alignment.topLeft,
                     child: Padding(
                       padding: const EdgeInsets.all(16),
-                      child: FilledButton.tonalIcon(
-                        onPressed: () {
-                          if (context.canPop()) context.pop();
+                      child: Focus(
+                        canRequestFocus: false,
+                        onFocusChange: (hasFocus) {
+                          if (hasFocus) onHeaderFocus();
                         },
-                        icon: const Icon(Icons.arrow_back_rounded),
-                        label: Text(l10n.backButton),
+                        child: FilledButton.tonalIcon(
+                          onPressed: () {
+                            if (context.canPop()) context.pop();
+                          },
+                          icon: const Icon(Icons.arrow_back_rounded),
+                          label: Text(l10n.backButton),
+                        ),
                       ),
                     ),
                   ),
@@ -284,48 +317,54 @@ class _MediaDetailBody extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(height: 20),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 10,
-                      children: [
-                        FilledButton.icon(
-                          focusNode: primaryActionFocusNode,
-                          autofocus: true,
-                          onPressed: () {
-                            if (isSeries) {
-                              if (primaryEpisode != null) {
-                                onPlayEpisode(primaryEpisode, false);
-                              }
-                            } else {
-                              onPlayMovie(false);
-                            }
-                          },
-                          icon: const Icon(Icons.play_arrow_rounded),
-                          label: Text(
-                            _primaryActionLabel(
-                              l10n: l10n,
-                              isSeries: isSeries,
-                              primaryEpisode: primaryEpisode,
-                              progress: primaryProgress,
-                              canResume: canResume,
-                            ),
-                          ),
-                        ),
-                        if (canResume)
-                          OutlinedButton.icon(
+                    Focus(
+                      canRequestFocus: false,
+                      onFocusChange: (hasFocus) {
+                        if (hasFocus) onHeaderFocus();
+                      },
+                      child: Wrap(
+                        spacing: 12,
+                        runSpacing: 10,
+                        children: [
+                          FilledButton.icon(
+                            focusNode: primaryActionFocusNode,
+                            autofocus: true,
                             onPressed: () {
                               if (isSeries) {
                                 if (primaryEpisode != null) {
-                                  onPlayEpisode(primaryEpisode, true);
+                                  onPlayEpisode(primaryEpisode, false);
                                 }
                               } else {
-                                onPlayMovie(true);
+                                onPlayMovie(false);
                               }
                             },
-                            icon: const Icon(Icons.replay_rounded),
-                            label: Text(l10n.playFromStartButton),
+                            icon: const Icon(Icons.play_arrow_rounded),
+                            label: Text(
+                              _primaryActionLabel(
+                                l10n: l10n,
+                                isSeries: isSeries,
+                                primaryEpisode: primaryEpisode,
+                                progress: primaryProgress,
+                                canResume: canResume,
+                              ),
+                            ),
                           ),
-                      ],
+                          if (canResume)
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                if (isSeries) {
+                                  if (primaryEpisode != null) {
+                                    onPlayEpisode(primaryEpisode, true);
+                                  }
+                                } else {
+                                  onPlayMovie(true);
+                                }
+                              },
+                              icon: const Icon(Icons.replay_rounded),
+                              label: Text(l10n.playFromStartButton),
+                            ),
+                        ],
+                      ),
                     ),
                     if (!isSeries &&
                         primaryProgress != null &&

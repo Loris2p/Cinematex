@@ -200,5 +200,83 @@ void main() {
       expect(find.text('Pilot'), findsOneWidget);
       expect(find.text('Vu'), findsOneWidget);
     });
+
+    testWidgets(
+      'scrolls back to top when header action gains focus in traditional mode',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 720));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.alwaysTraditional;
+        addTearDown(
+          () => FocusManager.instance.highlightStrategy =
+              FocusHighlightStrategy.automatic,
+        );
+
+        final series = Media(
+          id: 's1',
+          type: MediaType.series,
+          title: 'Severance',
+          overview: 'Lumon Industries.',
+          posterUrl: '',
+          backdropUrl: '',
+          allowedProfiles: ['p1'],
+        );
+        final episodes = List.generate(
+          15,
+          (i) => Episode(
+            id: 'ep${i + 1}',
+            season: 1,
+            episode: i + 1,
+            title: 'Episode ${i + 1}',
+            filePath: '/s1e${i + 1}.mkv',
+          ),
+        );
+        final detail = MediaDetailState(
+          media: series,
+          episodes: episodes,
+          progressByEpisodeId: const {},
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              mediaDetailProvider('s1').overrideWith((_) async => detail),
+            ],
+            child: MaterialApp(
+              locale: const Locale('fr'),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              theme: buildCinematexTheme(AppThemePreset.blue),
+              home: const MediaDetailView(mediaId: 's1'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final scrollable = tester.state<ScrollableState>(
+          find.byType(Scrollable).first,
+        );
+        expect(scrollable.position.maxScrollExtent, greaterThan(0));
+
+        // Save the primary action button's focus node (autofocus is active).
+        final primaryFocusNode = FocusManager.instance.primaryFocus;
+        expect(primaryFocusNode, isNotNull);
+
+        // Scroll down so the header is partially off-screen.
+        primaryFocusNode!.unfocus();
+        await tester.pump();
+        scrollable.position.jumpTo(320);
+        await tester.pumpAndSettle();
+        expect(scrollable.position.pixels, greaterThan(0));
+
+        // Move focus back onto the primary action button.
+        primaryFocusNode.requestFocus();
+        await tester.pumpAndSettle();
+
+        expect(scrollable.position.pixels, 0.0);
+      },
+    );
   });
 }
