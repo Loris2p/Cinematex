@@ -1156,7 +1156,6 @@ class _PlayerViewState extends ConsumerState<PlayerView>
     PlaybackErrorInfo error,
   ) {
     final colorScheme = theme.colorScheme;
-    final isNetwork = error.kind == PlaybackErrorKind.networkUnreachable;
     final canRetry = error.kind != PlaybackErrorKind.missingFile;
     final hostLabel = (error.host != null && error.host!.isNotEmpty)
         ? error.host!
@@ -1165,6 +1164,8 @@ class _PlayerViewState extends ConsumerState<PlayerView>
     final title = switch (error.kind) {
       PlaybackErrorKind.networkUnreachable =>
         l10n.playbackNetworkUnreachableTitle,
+      PlaybackErrorKind.unsupportedFormat =>
+        l10n.playbackUnsupportedFormatTitle,
       PlaybackErrorKind.missingFile => l10n.playbackMissingFile,
       PlaybackErrorKind.generic => l10n.playbackError(error.details ?? ''),
     };
@@ -1172,6 +1173,7 @@ class _PlayerViewState extends ConsumerState<PlayerView>
     final subtitle = switch (error.kind) {
       PlaybackErrorKind.networkUnreachable =>
         l10n.playbackNetworkUnreachableHint(hostLabel),
+      PlaybackErrorKind.unsupportedFormat => l10n.playbackUnsupportedFormatHint,
       PlaybackErrorKind.missingFile => null,
       PlaybackErrorKind.generic => null,
     };
@@ -1193,9 +1195,13 @@ class _PlayerViewState extends ConsumerState<PlayerView>
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  isNetwork
-                      ? Icons.wifi_off_rounded
-                      : Icons.error_outline_rounded,
+                  switch (error.kind) {
+                    PlaybackErrorKind.networkUnreachable =>
+                      Icons.wifi_off_rounded,
+                    PlaybackErrorKind.unsupportedFormat =>
+                      Icons.videocam_off_rounded,
+                    _ => Icons.error_outline_rounded,
+                  },
                   size: 48,
                   color: colorScheme.error,
                 ),

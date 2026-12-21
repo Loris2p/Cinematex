@@ -49,9 +49,11 @@ private class Media3PlatformView(
 
     private val player: ExoPlayer = ExoPlayer.Builder(
         context,
-        DefaultRenderersFactory(context).setExtensionRendererMode(
-            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON,
-        ),
+        DefaultRenderersFactory(context)
+            .setExtensionRendererMode(
+                DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON,
+            )
+            .setEnableDecoderFallback(true),
     )
         .setAudioAttributes(
             AudioAttributes.Builder()

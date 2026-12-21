@@ -226,7 +226,6 @@ ThemeData buildCinematexTheme(AppThemePreset preset) {
         borderRadius: BorderRadius.circular(tokens.cardRadius),
       ),
     ),
-    navigationRailTheme: const NavigationRailThemeData(minExtendedWidth: 184),
     extensions: [tokens],
   );
 }

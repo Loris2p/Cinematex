@@ -16,11 +16,12 @@ final class AdaptiveDestination {
   final IconData selectedIcon;
 
   /// When true, this destination is anchored at the bottom of the
-  /// [NavigationRail] (while remaining in [NavigationBar] on compact screens).
+  /// adaptive navigation rail (while remaining in [NavigationBar] on compact
+  /// screens).
   final bool isFooter;
 }
 
-/// Interactive item anchored in the [NavigationRail] footer.
+/// Interactive item anchored in the adaptive navigation rail footer.
 final class AdaptiveRailFooterAction {
   const AdaptiveRailFooterAction({
     required this.label,
@@ -39,7 +40,8 @@ final class AdaptiveRailFooterAction {
 
 /// Width-only responsive shell scaffold (zero OS branching):
 /// - `< 600 px` (Compact): bottom [NavigationBar]
-/// - `>= 600 px` (Expanded): left [NavigationRail] (extended on wide screens)
+/// - `>= 600 px` (Expanded): left adaptive navigation rail (extended on wide
+///   screens or when focused)
 class AdaptiveScaffold extends StatefulWidget {
   const AdaptiveScaffold({
     super.key,
@@ -55,6 +57,9 @@ class AdaptiveScaffold extends StatefulWidget {
 
   static const double compactBreakpoint = 600;
   static const double extendedRailBreakpoint = 1040;
+  static const double collapsedRailWidth = 64;
+  static const double extendedRailWidth = 168;
+  static const Key railKey = ValueKey<String>('adaptive_navigation_rail');
 
   final int selectedIndex;
   final ValueChanged<int> onDestinationSelected;
@@ -117,12 +122,20 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
     required FocusScopeNode targetScope,
   }) {
     final primary = FocusManager.instance.primaryFocus;
-    final moved = primary?.focusInDirection(intent.direction) ?? false;
+    final moved = primary is FocusScopeNode
+        ? false
+        : (primary?.focusInDirection(intent.direction) ?? false);
     if (!moved && intent.direction == bridgeDirection) {
-      targetScope.requestFocus();
       if (targetScope.focusedChild == null) {
-        targetScope.nextFocus();
+        final firstFocusable = targetScope.traversalDescendants
+            .where((node) => node.canRequestFocus)
+            .firstOrNull;
+        if (firstFocusable != null) {
+          firstFocusable.requestFocus();
+          return true;
+        }
       }
+      targetScope.requestFocus();
       return true;
     }
     return moved;
@@ -164,7 +177,6 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
             mainIndices.add(i);
           }
         }
-        final railSelectedPos = mainIndices.indexOf(widget.selectedIndex);
         final hasStructuredFooter =
             footerIndices.isNotEmpty ||
             widget.footerLeadingActions.isNotEmpty ||
@@ -196,42 +208,29 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
                       borderRadius: const BorderRadius.horizontal(
                         right: Radius.circular(8),
                       ),
-                      child: NavigationRail(
-                        selectedIndex: railSelectedPos >= 0
-                            ? railSelectedPos
-                            : null,
-                        onDestinationSelected: (railIdx) {
-                          widget.onDestinationSelected(mainIndices[railIdx]);
-                        },
+                      child: _AdaptiveNavigationRail(
+                        key: AdaptiveScaffold.railKey,
                         extended: extended,
-                        labelType: NavigationRailLabelType.none,
                         leading: widget.leading,
-                        trailing: hasStructuredFooter
-                            ? _RailFooterColumn(
-                                extended: extended,
-                                leadingActions: widget.footerLeadingActions,
-                                footerDestinations: [
-                                  for (final idx in footerIndices)
-                                    (
-                                      destination: widget.destinations[idx],
-                                      selected: widget.selectedIndex == idx,
-                                      onTap: () =>
-                                          widget.onDestinationSelected(idx),
-                                    ),
-                                ],
-                                trailingActions: widget.footerTrailingActions,
-                              )
-                            : widget.trailing,
-                        destinations: [
+                        trailing: hasStructuredFooter ? null : widget.trailing,
+                        mainItems: [
                           for (final idx in mainIndices)
-                            NavigationRailDestination(
-                              icon: Icon(widget.destinations[idx].icon),
-                              selectedIcon: Icon(
-                                widget.destinations[idx].selectedIcon,
-                              ),
-                              label: Text(widget.destinations[idx].label),
+                            (
+                              destination: widget.destinations[idx],
+                              selected: widget.selectedIndex == idx,
+                              onTap: () => widget.onDestinationSelected(idx),
                             ),
                         ],
+                        footerLeadingActions: widget.footerLeadingActions,
+                        footerDestinations: [
+                          for (final idx in footerIndices)
+                            (
+                              destination: widget.destinations[idx],
+                              selected: widget.selectedIndex == idx,
+                              onTap: () => widget.onDestinationSelected(idx),
+                            ),
+                        ],
+                        footerTrailingActions: widget.footerTrailingActions,
                       ),
                     ),
                   ),
@@ -269,73 +268,127 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
   }
 }
 
-class _RailFooterColumn extends StatelessWidget {
-  const _RailFooterColumn({
+typedef _RailDestinationItem = ({
+  AdaptiveDestination destination,
+  bool selected,
+  VoidCallback onTap,
+});
+
+class _AdaptiveNavigationRail extends StatelessWidget {
+  const _AdaptiveNavigationRail({
+    super.key,
     required this.extended,
-    required this.leadingActions,
+    required this.mainItems,
+    required this.footerLeadingActions,
     required this.footerDestinations,
-    required this.trailingActions,
+    required this.footerTrailingActions,
+    this.leading,
+    this.trailing,
   });
 
   final bool extended;
-  final List<AdaptiveRailFooterAction> leadingActions;
-  final List<
-    ({AdaptiveDestination destination, bool selected, VoidCallback onTap})
-  >
-  footerDestinations;
-  final List<AdaptiveRailFooterAction> trailingActions;
+  final Widget? leading;
+  final Widget? trailing;
+  final List<_RailDestinationItem> mainItems;
+  final List<AdaptiveRailFooterAction> footerLeadingActions;
+  final List<_RailDestinationItem> footerDestinations;
+  final List<AdaptiveRailFooterAction> footerTrailingActions;
 
   @override
   Widget build(BuildContext context) {
-    return Expanded(
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final action in leadingActions)
-                _RailFooterTile(
-                  extended: extended,
-                  label: action.label,
-                  tooltip: action.tooltip ?? action.label,
-                  icon: action.icon,
-                  customIcon: action.customIcon,
-                  selected: false,
-                  onTap: action.onTap,
+    final theme = Theme.of(context);
+    final backgroundColor =
+        theme.navigationRailTheme.backgroundColor ?? theme.colorScheme.surface;
+    final hasStructuredFooter =
+        footerLeadingActions.isNotEmpty ||
+        footerDestinations.isNotEmpty ||
+        footerTrailingActions.isNotEmpty;
+
+    return Material(
+      color: backgroundColor,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        width: extended
+            ? AdaptiveScaffold.extendedRailWidth
+            : AdaptiveScaffold.collapsedRailWidth,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (leading != null)
+              SizedBox(
+                width: AdaptiveScaffold.collapsedRailWidth,
+                child: Center(child: leading),
+              ),
+            const SizedBox(height: 8),
+            for (final item in mainItems)
+              _RailTile(
+                extended: extended,
+                label: item.destination.label,
+                tooltip: item.destination.label,
+                icon: item.selected
+                    ? item.destination.selectedIcon
+                    : item.destination.icon,
+                selected: item.selected,
+                onTap: item.onTap,
+              ),
+            if (hasStructuredFooter) ...[
+              const Spacer(),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final action in footerLeadingActions)
+                      _RailTile(
+                        extended: extended,
+                        label: action.label,
+                        tooltip: action.tooltip ?? action.label,
+                        icon: action.icon,
+                        customIcon: action.customIcon,
+                        selected: false,
+                        onTap: action.onTap,
+                      ),
+                    for (final item in footerDestinations)
+                      _RailTile(
+                        extended: extended,
+                        label: item.destination.label,
+                        tooltip: item.destination.label,
+                        icon: item.selected
+                            ? item.destination.selectedIcon
+                            : item.destination.icon,
+                        selected: item.selected,
+                        onTap: item.onTap,
+                      ),
+                    for (final action in footerTrailingActions)
+                      _RailTile(
+                        extended: extended,
+                        label: action.label,
+                        tooltip: action.tooltip ?? action.label,
+                        icon: action.icon,
+                        customIcon: action.customIcon,
+                        selected: false,
+                        onTap: action.onTap,
+                      ),
+                  ],
                 ),
-              for (final item in footerDestinations)
-                _RailFooterTile(
-                  extended: extended,
-                  label: item.destination.label,
-                  tooltip: item.destination.label,
-                  icon: item.selected
-                      ? item.destination.selectedIcon
-                      : item.destination.icon,
-                  selected: item.selected,
-                  onTap: item.onTap,
-                ),
-              for (final action in trailingActions)
-                _RailFooterTile(
-                  extended: extended,
-                  label: action.label,
-                  tooltip: action.tooltip ?? action.label,
-                  icon: action.icon,
-                  customIcon: action.customIcon,
-                  selected: false,
-                  onTap: action.onTap,
-                ),
-            ],
-          ),
+              ),
+            ] else if (trailing != null)
+              Expanded(
+                child: Align(alignment: Alignment.bottomLeft, child: trailing!),
+              )
+            else
+              const Spacer(),
+          ],
         ),
       ),
     );
   }
 }
 
-class _RailFooterTile extends StatelessWidget {
-  const _RailFooterTile({
+class _RailTile extends StatelessWidget {
+  const _RailTile({
     required this.extended,
     required this.label,
     required this.tooltip,
@@ -344,6 +397,12 @@ class _RailFooterTile extends StatelessWidget {
     this.icon,
     this.customIcon,
   });
+
+  static const double _horizontalMargin = 8;
+  static const double _collapsedIconSlotWidth =
+      AdaptiveScaffold.collapsedRailWidth - (_horizontalMargin * 2);
+  static const double _innerExtendedWidth =
+      AdaptiveScaffold.extendedRailWidth - (_horizontalMargin * 2);
 
   final bool extended;
   final String label;
@@ -372,43 +431,60 @@ class _RailFooterTile extends StatelessWidget {
 
     final leadingWidget = customIcon ?? Icon(icon, size: 24, color: iconColor);
 
-    final content = extended
-        ? Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: SizedBox(
-              width: 160,
-              height: 44,
-              child: Row(
-                children: [
-                  const SizedBox(width: 8),
-                  SizedBox(width: 28, child: Center(child: leadingWidget)),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: labelStyle,
+    return TooltipVisibility(
+      visible: !extended,
+      child: Tooltip(
+        message: tooltip,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: _horizontalMargin,
+            vertical: 2,
+          ),
+          child: Material(
+            color: selected ? indicatorColor : Colors.transparent,
+            borderRadius: BorderRadius.circular(22),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(22),
+              child: SizedBox(
+                height: 44,
+                child: ClipRect(
+                  child: OverflowBox(
+                    alignment: AlignmentDirectional.centerStart,
+                    minWidth: _innerExtendedWidth,
+                    maxWidth: _innerExtendedWidth,
+                    minHeight: 44,
+                    maxHeight: 44,
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: _collapsedIconSlotWidth,
+                          height: 44,
+                          child: Center(child: leadingWidget),
+                        ),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 12),
+                            child: AnimatedOpacity(
+                              opacity: extended ? 1 : 0,
+                              duration: const Duration(milliseconds: 180),
+                              curve: Curves.easeOut,
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: labelStyle,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
+                ),
               ),
             ),
-          )
-        : SizedBox(width: 56, height: 44, child: Center(child: leadingWidget));
-
-    return Tooltip(
-      message: tooltip,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Material(
-          color: selected ? indicatorColor : Colors.transparent,
-          borderRadius: BorderRadius.circular(22),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(22),
-            child: content,
           ),
         ),
       ),

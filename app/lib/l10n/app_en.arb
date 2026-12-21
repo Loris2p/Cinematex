@@ -82,6 +82,8 @@
   "playbackError": "Playback error: {details}",
   "playbackNetworkUnreachableTitle": "Freebox server unreachable",
   "playbackNetworkUnreachableHint": "Unable to reach {host}. Make sure you are connected to your local network (Wi-Fi / Ethernet) and that your FTP settings are correct.",
+  "playbackUnsupportedFormatTitle": "Unsupported video format",
+  "playbackUnsupportedFormatHint": "This device cannot decode this stream (e.g. 4K, Dolby Vision, or HDR). Try playing it on a compatible device.",
   "requestNewTitle": "Request a programme",
   "requestSearchHint": "Search TMDB or enter a title...",
   "requestSearchButton": "Search",

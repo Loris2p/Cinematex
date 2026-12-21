@@ -234,7 +234,7 @@ void main() {
         ),
       );
       expect(find.byType(NavigationBar), findsOneWidget);
-      expect(find.byType(NavigationRail), findsNothing);
+      expect(find.byKey(AdaptiveScaffold.railKey), findsNothing);
 
       await tester.binding.setSurfaceSize(const Size(1024, 800));
       await tester.pumpWidget(
@@ -247,7 +247,7 @@ void main() {
           ),
         ),
       );
-      expect(find.byType(NavigationRail), findsOneWidget);
+      expect(find.byKey(AdaptiveScaffold.railKey), findsOneWidget);
       expect(find.byType(NavigationBar), findsNothing);
 
       await tester.binding.setSurfaceSize(null);
@@ -290,21 +290,35 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      NavigationRail rail() =>
-          tester.widget<NavigationRail>(find.byType(NavigationRail));
+      double railWidth() =>
+          tester.getSize(find.byKey(AdaptiveScaffold.railKey)).width;
 
-      expect(rail().extended, isFalse);
-      expect(rail().labelType, NavigationRailLabelType.none);
+      expect(railWidth(), AdaptiveScaffold.collapsedRailWidth);
+      final initialIconDx = tester.getCenter(find.byIcon(Icons.home)).dx;
 
       // Focus moves from body to rail via left D-pad arrow.
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(
+        tester.getCenter(find.byIcon(Icons.home)).dx,
+        closeTo(initialIconDx, 0.01),
+      );
+
       await tester.pumpAndSettle();
-      expect(rail().extended, isTrue);
+      expect(railWidth(), AdaptiveScaffold.extendedRailWidth);
+      expect(
+        tester.getCenter(find.byIcon(Icons.home)).dx,
+        closeTo(initialIconDx, 0.01),
+      );
 
       // Focus returns to body via right D-pad arrow.
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pumpAndSettle();
-      expect(rail().extended, isFalse);
+      expect(railWidth(), AdaptiveScaffold.collapsedRailWidth);
+      expect(
+        tester.getCenter(find.byIcon(Icons.home)).dx,
+        closeTo(initialIconDx, 0.01),
+      );
 
       await tester.binding.setSurfaceSize(null);
     },

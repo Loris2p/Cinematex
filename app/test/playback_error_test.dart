@@ -37,6 +37,14 @@ void main() {
       expect(info.host, '192.168.1.254');
     });
 
+    test('classifies Media3 NO_EXCEEDS_CAPABILITIES as unsupportedFormat', () {
+      const raw =
+          'MediaCodecVideoRenderer error, index=0, format=Format(1, null, null, video/dolby-vision, hev1.08.06, -1, und, [3840, 2076, -1.0, null], [-1, -1]), format_supported=NO_EXCEEDS_CAPABILITIES';
+      final info = classifyPlaybackError(raw);
+      expect(info.kind, PlaybackErrorKind.unsupportedFormat);
+      expect(info.details, raw);
+    });
+
     test('classifies unknown codec or demuxer error as generic', () {
       final info = classifyPlaybackError('Unsupported video codec');
       expect(info.kind, PlaybackErrorKind.generic);

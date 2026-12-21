@@ -152,6 +152,8 @@
       }
     }
   },
+  "playbackUnsupportedFormatTitle": "Format vidéo non pris en charge",
+  "playbackUnsupportedFormatHint": "Cet appareil ne peut pas décoder ce flux (ex. 4K, Dolby Vision ou HDR). Essayez sur un appareil compatible.",
   "requestNewTitle": "Demander un programme",
   "requestSearchHint": "Rechercher un titre sur TMDB ou saisir un nom...",
   "requestSearchButton": "Rechercher",

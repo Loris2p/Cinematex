@@ -11,6 +11,10 @@ enum PlaybackErrorKind {
   /// The local Freebox FTP server could not be reached (off-LAN, timeout, DNS).
   networkUnreachable,
 
+  /// The device cannot decode the video/audio format (e.g. 4K Dolby Vision on
+  /// an unsupported decoder).
+  unsupportedFormat,
+
   /// Any other demuxer, codec, or stream playback failure.
   generic,
 }
@@ -27,6 +31,10 @@ final class PlaybackErrorInfo {
 
   const PlaybackErrorInfo.networkUnreachable({this.host, this.details})
     : kind = PlaybackErrorKind.networkUnreachable;
+
+  const PlaybackErrorInfo.unsupportedFormat({this.details})
+    : kind = PlaybackErrorKind.unsupportedFormat,
+      host = null;
 
   final PlaybackErrorKind kind;
   final String? host;
@@ -71,6 +79,14 @@ const List<String> _networkErrorPatterns = <String>[
   'error_code_io_bad_http_status',
 ];
 
+const List<String> _unsupportedFormatPatterns = <String>[
+  'no_exceeds_capabilities',
+  'no_unsupported_type',
+  'error_code_decoding_format_exceeds_capabilities',
+  'error_code_decoding_format_unsupported',
+  'error_code_decoder_init_failed',
+];
+
 /// Classifies a raw backend error message into a user-facing [PlaybackErrorInfo].
 PlaybackErrorInfo classifyPlaybackError(
   String rawError, {
@@ -89,6 +105,11 @@ PlaybackErrorInfo classifyPlaybackError(
       host: extractedHost,
       details: trimmed,
     );
+  }
+
+  final isUnsupportedFormat = _unsupportedFormatPatterns.any(lower.contains);
+  if (isUnsupportedFormat) {
+    return PlaybackErrorInfo.unsupportedFormat(details: trimmed);
   }
 
   return PlaybackErrorInfo(kind: PlaybackErrorKind.generic, details: trimmed);
