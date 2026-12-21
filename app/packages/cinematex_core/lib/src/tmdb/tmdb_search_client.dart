@@ -79,6 +79,143 @@ final class TmdbSearchClient {
     };
   }
 
+  /// Fetches enriched metadata and best transparent title logo for a movie
+  /// (`/movie/{id}`) or TV series (`/tv/{id}`).
+  ///
+  /// Returns `null` when no reading token is configured.
+  Future<TmdbMediaDetails?> fetchDetails({
+    required int tmdbId,
+    required MediaType type,
+    String language = 'fr-FR',
+  }) async {
+    if (_readingToken.isEmpty) {
+      return null;
+    }
+
+    final endpoint = type == MediaType.movie ? 'movie/$tmdbId' : 'tv/$tmdbId';
+    final langCode = language.split(RegExp('[-_]')).first.toLowerCase();
+    final includeImageLangs = langCode == 'en'
+        ? 'en,null'
+        : '$langCode,en,null';
+
+    final basePath = _baseUri.path.replaceAll(RegExp(r'/+$'), '');
+    final uri = _baseUri.replace(
+      path: '$basePath/$endpoint',
+      queryParameters: {
+        'language': language,
+        'append_to_response': 'images',
+        'include_image_language': includeImageLangs,
+      },
+    );
+
+    final http.Response response;
+    try {
+      response = await _httpClient
+          .get(
+            uri,
+            headers: {
+              'Authorization': 'Bearer $_readingToken',
+              'Accept': 'application/json',
+            },
+          )
+          .timeout(_timeout);
+    } on TimeoutException catch (e) {
+      throw NetworkException('TMDB details request timed out', cause: e);
+    } on Object catch (e) {
+      throw NetworkException('TMDB details request failed', cause: e);
+    }
+
+    final decoded = _tryDecodeMap(response.body);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final statusMessage = decoded?['status_message'] as String?;
+      throw TmdbException(
+        statusMessage ?? 'TMDB details failed (HTTP ${response.statusCode})',
+        statusCode: response.statusCode,
+      );
+    }
+    if (decoded == null) return null;
+
+    final dateField = type == MediaType.movie
+        ? decoded['release_date'] as String?
+        : decoded['first_air_date'] as String?;
+    final releaseYear = _parseYear(dateField);
+
+    final rawVote = decoded['vote_average'];
+    final voteAverage = (rawVote is num && rawVote > 0)
+        ? rawVote.toDouble()
+        : null;
+
+    final genres = <String>[];
+    final rawGenres = decoded['genres'];
+    if (rawGenres is List<Object?>) {
+      for (final item in rawGenres) {
+        if (item is Map<String, Object?>) {
+          final name = item['name'] as String?;
+          if (name != null && name.isNotEmpty) {
+            genres.add(name);
+          }
+        }
+      }
+    }
+
+    final rawRuntime = decoded['runtime'];
+    final runtimeMinutes =
+        (type == MediaType.movie && rawRuntime is num && rawRuntime > 0)
+        ? rawRuntime.round()
+        : null;
+
+    final rawSeasons = decoded['number_of_seasons'];
+    final numberOfSeasons =
+        (type == MediaType.series && rawSeasons is num && rawSeasons > 0)
+        ? rawSeasons.round()
+        : null;
+
+    final logoUrl = _pickBestLogoUrl(
+      images: decoded['images'],
+      preferredLang: langCode,
+    );
+
+    return TmdbMediaDetails(
+      tmdbId: tmdbId,
+      type: type,
+      releaseYear: releaseYear,
+      voteAverage: voteAverage,
+      genres: genres,
+      runtimeMinutes: runtimeMinutes,
+      numberOfSeasons: numberOfSeasons,
+      logoUrl: logoUrl,
+    );
+  }
+
+  String? _pickBestLogoUrl({
+    required Object? images,
+    required String preferredLang,
+  }) {
+    if (images is! Map<String, Object?>) return null;
+    final rawLogos = images['logos'];
+    if (rawLogos is! List<Object?>) return null;
+
+    String? pickForLang(String? targetLang, {bool matchAny = false}) {
+      for (final item in rawLogos) {
+        if (item is! Map<String, Object?>) continue;
+        final filePath = item['file_path'] as String?;
+        if (filePath == null || filePath.isEmpty) continue;
+        // CachedNetworkImage decodes raster formats only (skip SVG logos).
+        if (filePath.toLowerCase().endsWith('.svg')) continue;
+        final lang = (item['iso_639_1'] as String?)?.toLowerCase();
+        if (matchAny || lang == targetLang) {
+          return '$_imageBaseUrl$filePath';
+        }
+      }
+      return null;
+    }
+
+    return pickForLang(preferredLang) ??
+        (preferredLang != 'en' ? pickForLang('en') : null) ??
+        pickForLang(null) ??
+        pickForLang(null, matchAny: true);
+  }
+
   Future<List<TmdbSearchResult>> _search({
     required String endpoint,
     required Map<String, String> params,

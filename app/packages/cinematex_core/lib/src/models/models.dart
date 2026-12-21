@@ -5,4 +5,5 @@ export 'media_type.dart';
 export 'profile.dart';
 export 'progress.dart';
 export 'request_status.dart';
+export 'tmdb_media_details.dart';
 export 'tmdb_search_result.dart';

@@ -125,6 +125,45 @@ void main() {
         expect(feed.search('unknown'), isEmpty);
       },
     );
+
+    test(
+      'featuredItems prioritizes continueWatching, deduplicates and caps at 5',
+      () {
+        final useCase = _makeUseCase();
+        final catalog = [
+          for (var i = 1; i <= 7; i++)
+            Media(
+              id: 'm$i',
+              type: MediaType.movie,
+              title: 'Movie $i',
+              overview: 'Overview $i',
+              posterUrl: '',
+              backdropUrl: 'https://img/bg$i.jpg',
+              allowedProfiles: ['p1'],
+            ),
+        ];
+        final progress = [
+          Progress(
+            profileId: 'p1',
+            mediaId: 'm6',
+            positionSec: 300,
+            durationSec: 3600,
+            completed: false,
+            updatedAt: DateTime.utc(2026, 12, 12),
+          ),
+        ];
+
+        final feed = useCase.buildFeed(
+          catalog: catalog,
+          progressEntries: progress,
+        );
+
+        expect(feed.featuredItems, hasLength(5));
+        expect(feed.featuredItems.first.id, 'm6');
+        expect(feed.featured?.id, 'm6');
+        expect(feed.featuredItems.map((m) => m.id).toSet(), hasLength(5));
+      },
+    );
   });
 
   group('AppThemePreset', () {

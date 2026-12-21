@@ -1,7 +1,33 @@
+import 'package:cinematex_core/cinematex_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../data/services/core_providers.dart';
 import '../../../../domain/use_cases/home_feed_use_case.dart';
 import '../../profiles/view_models/profiles_view_model.dart';
+
+/// Cache key for on-demand TMDB metadata displayed in the Home Hero Banner.
+typedef TmdbDetailsQuery = ({int tmdbId, MediaType type, String language});
+
+/// Fetches and caches [TmdbMediaDetails] per `(tmdbId, type, language)`.
+///
+/// Silently returns `null` when TMDB is unconfigured or unreachable so the
+/// Hero Banner degrades gracefully to Firestore data.
+final tmdbMediaDetailsProvider =
+    FutureProvider.family<TmdbMediaDetails?, TmdbDetailsQuery>((
+      ref,
+      query,
+    ) async {
+      final client = ref.watch(tmdbSearchClientProvider);
+      try {
+        return await client.fetchDetails(
+          tmdbId: query.tmdbId,
+          type: query.type,
+          language: query.language,
+        );
+      } on Object {
+        return null;
+      }
+    });
 
 /// Loads the [HomeFeed] (catalog + continue watching) for the active profile.
 final homeFeedProvider = FutureProvider<HomeFeed>((ref) async {

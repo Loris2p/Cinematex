@@ -224,5 +224,35 @@
     }
   },
   "updateCheckButton": "Vérifier",
-  "updateUnavailableStatus": "Vérification indisponible"
+  "updateUnavailableStatus": "Vérification indisponible",
+  "inProgressBadge": "En cours",
+  "remainingTimeMinutes": "Il reste {minutes} min",
+  "@remainingTimeMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "remainingTimeHoursMinutes": "Il reste {hours} h {minutes} min",
+  "@remainingTimeHoursMinutes": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "seasonsCount": "{count, plural, =1{1 saison} other{{count} saisons}}",
+  "@seasonsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "heroPreviousFeatured": "Programme précédent",
+  "heroNextFeatured": "Programme suivant"
 }

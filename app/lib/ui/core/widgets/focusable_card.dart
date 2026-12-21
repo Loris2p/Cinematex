@@ -10,6 +10,7 @@ class FocusableCard extends StatefulWidget {
     super.key,
     required this.child,
     this.onPressed,
+    this.onFocusChange,
     this.focusNode,
     this.autofocus = false,
     this.borderRadius,
@@ -21,6 +22,7 @@ class FocusableCard extends StatefulWidget {
 
   final Widget child;
   final VoidCallback? onPressed;
+  final ValueChanged<bool>? onFocusChange;
   final FocusNode? focusNode;
   final bool autofocus;
   final BorderRadius? borderRadius;
@@ -70,6 +72,7 @@ class _FocusableCardState extends State<FocusableCard> {
       onShowFocusHighlight: (value) {
         if (_focused != value) {
           setState(() => _focused = value);
+          widget.onFocusChange?.call(value);
         }
       },
       onShowHoverHighlight: (value) {

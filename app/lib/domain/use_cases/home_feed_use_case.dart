@@ -15,12 +15,16 @@ final class ContinueWatchingItem {
 /// Immutable domain snapshot rendered by the Home screen.
 final class HomeFeed {
   HomeFeed({
-    this.featured,
+    List<Media>? featuredItems,
+    Media? featured,
     required List<ContinueWatchingItem> continueWatching,
     required List<Media> movies,
     required List<Media> series,
     required Map<String, Progress> progressByMediaId,
-  }) : continueWatching = List<ContinueWatchingItem>.unmodifiable(
+  }) : featuredItems = List<Media>.unmodifiable(
+         featuredItems ?? (featured != null ? <Media>[featured] : const []),
+       ),
+       continueWatching = List<ContinueWatchingItem>.unmodifiable(
          continueWatching,
        ),
        movies = List<Media>.unmodifiable(movies),
@@ -29,8 +33,11 @@ final class HomeFeed {
          progressByMediaId,
        );
 
-  /// Featured item displayed in the Hero Banner.
-  final Media? featured;
+  /// Featured items displayed in the Hero Banner carousel (up to 5 items).
+  final List<Media> featuredItems;
+
+  /// Primary featured item (first entry in [featuredItems]).
+  Media? get featured => featuredItems.isNotEmpty ? featuredItems.first : null;
 
   /// In-progress items (`completed == false`) sorted by `updatedAt` desc.
   final List<ContinueWatchingItem> continueWatching;
@@ -125,13 +132,13 @@ final class HomeFeedUseCase {
     final series = catalog.where((m) => m.type == MediaType.series).toList()
       ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
 
-    final featured = _pickFeatured(
+    final featuredItems = _pickFeaturedItems(
       continueWatching: continueWatching,
       catalog: catalog,
     );
 
     return HomeFeed(
-      featured: featured,
+      featuredItems: featuredItems,
       continueWatching: continueWatching,
       movies: movies,
       series: series,
@@ -139,17 +146,35 @@ final class HomeFeedUseCase {
     );
   }
 
-  static Media? _pickFeatured({
+  static List<Media> _pickFeaturedItems({
     required List<ContinueWatchingItem> continueWatching,
     required List<Media> catalog,
+    int maxItems = 5,
   }) {
+    final picked = <Media>[];
+    final seenIds = <String>{};
+
+    bool addIfNew(Media media) {
+      final key = media.id ?? '${media.type.wireValue}:${media.title}';
+      if (!seenIds.add(key)) return false;
+      picked.add(media);
+      return picked.length >= maxItems;
+    }
+
     for (final item in continueWatching) {
-      if (item.media.backdropUrl.isNotEmpty) return item.media;
+      if (item.media.backdropUrl.isNotEmpty && addIfNew(item.media)) {
+        return picked;
+      }
     }
     for (final media in catalog) {
-      if (media.backdropUrl.isNotEmpty) return media;
+      if (media.backdropUrl.isNotEmpty && addIfNew(media)) {
+        return picked;
+      }
     }
-    return catalog.isNotEmpty ? catalog.first : null;
+    if (picked.isEmpty && catalog.isNotEmpty) {
+      picked.add(catalog.first);
+    }
+    return picked;
   }
 }
 

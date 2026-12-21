@@ -13,6 +13,7 @@ class MediaPosterCard extends StatelessWidget {
     super.key,
     required this.media,
     required this.onTap,
+    this.onFocusChange,
     this.progress,
     this.width = 160,
     this.landscape = false,
@@ -22,6 +23,7 @@ class MediaPosterCard extends StatelessWidget {
 
   final Media media;
   final VoidCallback onTap;
+  final ValueChanged<bool>? onFocusChange;
   final Progress? progress;
   final double width;
   final bool landscape;
@@ -57,6 +59,7 @@ class MediaPosterCard extends StatelessWidget {
             child: FocusableCard(
               autofocus: autofocus,
               onPressed: onTap,
+              onFocusChange: onFocusChange,
               child: Stack(
                 fit: StackFit.expand,
                 children: [

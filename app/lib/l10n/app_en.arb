@@ -123,5 +123,11 @@
   "updateUpToDate": "Up to date",
   "updateAvailableStatus": "Update {version} available",
   "updateCheckButton": "Check for updates",
-  "updateUnavailableStatus": "Unable to check for updates"
+  "updateUnavailableStatus": "Unable to check for updates",
+  "inProgressBadge": "In progress",
+  "remainingTimeMinutes": "{minutes} min left",
+  "remainingTimeHoursMinutes": "{hours}h {minutes}m left",
+  "seasonsCount": "{count, plural, =1{1 season} other{{count} seasons}}",
+  "heroPreviousFeatured": "Previous featured programme",
+  "heroNextFeatured": "Next featured programme"
 }
