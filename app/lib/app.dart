@@ -19,7 +19,7 @@ class CinematexApp extends ConsumerWidget {
     final router = ref.watch(appRouterProvider);
     final activePreset =
         ref.watch(themePresetViewModelProvider).asData?.value ??
-        AppThemePreset.netflix;
+        AppThemePreset.blue;
     final savedLocale = ref.watch(localeViewModelProvider).asData?.value;
 
     return MaterialApp.router(

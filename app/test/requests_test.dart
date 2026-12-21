@@ -126,7 +126,7 @@ void main() {
             locale: const Locale('fr'),
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            theme: buildCinematexTheme(AppThemePreset.netflix),
+            theme: buildCinematexTheme(AppThemePreset.blue),
             home: const Scaffold(body: RequestsView()),
           ),
         ),

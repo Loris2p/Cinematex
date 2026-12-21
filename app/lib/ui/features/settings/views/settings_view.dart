@@ -80,7 +80,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         ?.value;
     final activePreset =
         ref.watch(themePresetViewModelProvider).asData?.value ??
-        AppThemePreset.netflix;
+        AppThemePreset.blue;
     final activeLocale = ref.watch(localeViewModelProvider).asData?.value;
     final activeHdrMode =
         ref.watch(hdrModeViewModelProvider).asData?.value ??
@@ -140,6 +140,19 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
                   children: [
                     for (final preset in AppThemePreset.values)
                       ChoiceChip(
+                        avatar: Container(
+                          width: 14,
+                          height: 14,
+                          decoration: BoxDecoration(
+                            color: preset.accentColor,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: theme.colorScheme.onSurface.withValues(
+                                alpha: 0.35,
+                              ),
+                            ),
+                          ),
+                        ),
                         label: Text(_presetLabel(preset, l10n)),
                         selected: preset == activePreset,
                         onSelected: (_) {
@@ -363,11 +376,12 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
 
   static String _presetLabel(AppThemePreset preset, AppLocalizations l10n) {
     return switch (preset) {
-      AppThemePreset.infuse => l10n.themePresetInfuse,
-      AppThemePreset.netflix => l10n.themePresetNetflix,
-      AppThemePreset.plex => l10n.themePresetPlex,
-      AppThemePreset.mubi => l10n.themePresetMubi,
-      AppThemePreset.googleTv => l10n.themePresetGoogleTv,
+      AppThemePreset.blue => l10n.themeColorBlue,
+      AppThemePreset.red => l10n.themeColorRed,
+      AppThemePreset.amber => l10n.themeColorAmber,
+      AppThemePreset.mint => l10n.themeColorMint,
+      AppThemePreset.purple => l10n.themeColorPurple,
+      AppThemePreset.white => l10n.themeColorWhite,
     };
   }
 

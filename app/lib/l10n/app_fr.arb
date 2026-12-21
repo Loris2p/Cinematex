@@ -75,12 +75,13 @@
       }
     }
   },
-  "themeSectionTitle": "Style visuel",
-  "themePresetInfuse": "Infuse",
-  "themePresetNetflix": "Netflix",
-  "themePresetPlex": "Plex",
-  "themePresetMubi": "Mubi",
-  "themePresetGoogleTv": "Google TV",
+  "themeSectionTitle": "Couleur d'accent",
+  "themeColorBlue": "Bleu",
+  "themeColorRed": "Rouge",
+  "themeColorAmber": "Ambre",
+  "themeColorMint": "Menthe",
+  "themeColorPurple": "Violet",
+  "themeColorWhite": "Blanc",
   "resumeAtButton": "Reprendre à {time}",
   "@resumeAtButton": {
     "placeholders": {

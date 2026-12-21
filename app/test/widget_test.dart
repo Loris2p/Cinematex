@@ -56,7 +56,7 @@ class _FakeActiveProfileViewModel extends ActiveProfileViewModel {
 
 class _FakeThemePresetViewModel extends ThemePresetViewModel {
   @override
-  Future<AppThemePreset> build() async => AppThemePreset.netflix;
+  Future<AppThemePreset> build() async => AppThemePreset.blue;
 
   @override
   Future<void> setPreset(AppThemePreset preset) async {
@@ -251,7 +251,7 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(960, 540));
       await tester.pumpWidget(
         MaterialApp(
-          theme: buildCinematexTheme(AppThemePreset.plex),
+          theme: buildCinematexTheme(AppThemePreset.blue),
           home: AdaptiveScaffold(
             selectedIndex: 0,
             onDestinationSelected: (_) {},
@@ -297,7 +297,7 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(960, 540));
       await tester.pumpWidget(
         MaterialApp(
-          theme: buildCinematexTheme(AppThemePreset.plex),
+          theme: buildCinematexTheme(AppThemePreset.blue),
           home: AdaptiveScaffold(
             selectedIndex: selectedIndex,
             onDestinationSelected: (i) => selectedIndex = i,
@@ -353,34 +353,21 @@ void main() {
     },
   );
 
-  test('each AppThemePreset exposes distinct global layout tokens', () {
-    final infuse = buildCinematexTheme(AppThemePreset.infuse)
-        .extension<CinematexThemeTokens>()!;
-    final netflix = buildCinematexTheme(AppThemePreset.netflix)
-        .extension<CinematexThemeTokens>()!;
-    final plex = buildCinematexTheme(AppThemePreset.plex)
-        .extension<CinematexThemeTokens>()!;
-    final mubi = buildCinematexTheme(AppThemePreset.mubi)
-        .extension<CinematexThemeTokens>()!;
-    final googleTv = buildCinematexTheme(AppThemePreset.googleTv)
-        .extension<CinematexThemeTokens>()!;
-
-    expect(infuse.cardLayout, CatalogCardLayout.landscape);
-    expect(infuse.heroCentered, isTrue);
-
-    expect(netflix.cardLayout, CatalogCardLayout.poster);
-    expect(netflix.heroFullBleed, isTrue);
-
-    expect(plex.heroShowPosterThumb, isTrue);
-    expect(plex.showSectionCounts, isTrue);
-    expect(plex.showRailDivider, isTrue);
-
-    expect(mubi.cardLayout, CatalogCardLayout.landscape);
-    expect(mubi.sectionHeaderUppercase, isTrue);
-
-    expect(googleTv.cardLayout, CatalogCardLayout.mixedContinueLandscape);
-    expect(googleTv.useLandscapeCards(isContinueWatching: true), isTrue);
-    expect(googleTv.useLandscapeCards(isContinueWatching: false), isFalse);
+  test('all accent presets share the Android TV layout with distinct accent colors', () {
+    final accentColors = <Color>{};
+    for (final preset in AppThemePreset.values) {
+      final tokens = buildCinematexTheme(preset)
+          .extension<CinematexThemeTokens>()!;
+      expect(tokens.cardLayout, CatalogCardLayout.mixedContinueLandscape);
+      expect(tokens.useLandscapeCards(isContinueWatching: true), isTrue);
+      expect(tokens.useLandscapeCards(isContinueWatching: false), isFalse);
+      expect(tokens.cardRadius, 14);
+      expect(tokens.heroHeight, 250);
+      expect(tokens.focusColor, preset.accentColor);
+      expect(tokens.progressFillColor, preset.accentColor);
+      accentColors.add(tokens.focusColor);
+    }
+    expect(accentColors.length, AppThemePreset.values.length);
   });
 
   testWidgets('splash screen displays the formatted app version', (

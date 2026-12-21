@@ -129,18 +129,25 @@ void main() {
 
   group('AppThemePreset', () {
     test(
-      'builds valid ThemeData with CinematexThemeTokens for all 5 presets',
+      'builds valid ThemeData with CinematexThemeTokens for all accent colors',
       () {
         for (final preset in AppThemePreset.values) {
           final theme = buildCinematexTheme(preset);
           final tokens = theme.extension<CinematexThemeTokens>();
           expect(tokens, isNotNull);
           expect(tokens!.preset, preset);
+          expect(tokens.focusColor, preset.accentColor);
+          expect(tokens.progressFillColor, preset.accentColor);
           expect(AppThemePreset.fromStorageKey(preset.storageKey), preset);
         }
+        expect(AppThemePreset.fromStorageKey('googleTv'), AppThemePreset.blue);
+        expect(AppThemePreset.fromStorageKey('netflix'), AppThemePreset.red);
+        expect(AppThemePreset.fromStorageKey('plex'), AppThemePreset.amber);
+        expect(AppThemePreset.fromStorageKey('mubi'), AppThemePreset.mint);
+        expect(AppThemePreset.fromStorageKey('infuse'), AppThemePreset.white);
         expect(
           AppThemePreset.fromStorageKey('nonexistent'),
-          AppThemePreset.netflix,
+          AppThemePreset.blue,
         );
       },
     );

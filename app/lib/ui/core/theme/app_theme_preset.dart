@@ -2,41 +2,53 @@ import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 
-/// Five switchable visual theme presets for live comparison on the real catalog.
+/// Switchable accent colors applied on top of the unified Android TV layout.
 enum AppThemePreset {
-  infuse('infuse'),
-  netflix('netflix'),
-  plex('plex'),
-  mubi('mubi'),
-  googleTv('googleTv');
+  blue('blue', Color(0xFF8AB4F8)),
+  red('red', Color(0xFFE50914)),
+  amber('amber', Color(0xFFE5A00D)),
+  mint('mint', Color(0xFF00D4AA)),
+  purple('purple', Color(0xFFB388FF)),
+  white('white', Color(0xFFFFFFFF));
 
-  const AppThemePreset(this.storageKey);
+  const AppThemePreset(this.storageKey, this.accentColor);
 
   /// Stable key persisted in `SharedPreferences`.
   final String storageKey;
 
-  /// Parses a stored preset key, falling back to [AppThemePreset.netflix].
+  /// Primary accent color used for seeding, focus rings and progress indicators.
+  final Color accentColor;
+
+  /// Parses a stored key (including legacy preset keys), falling back to
+  /// [AppThemePreset.blue].
   static AppThemePreset fromStorageKey(String? key) {
     for (final preset in values) {
       if (preset.storageKey == key) return preset;
     }
-    return AppThemePreset.netflix;
+    return switch (key) {
+      'googleTv' => AppThemePreset.blue,
+      'netflix' => AppThemePreset.red,
+      'plex' => AppThemePreset.amber,
+      'mubi' => AppThemePreset.mint,
+      'infuse' => AppThemePreset.white,
+      _ => AppThemePreset.blue,
+    };
   }
 }
 
-/// Card presentation format driven by the active [AppThemePreset].
+/// Card presentation format driven by the active [CinematexThemeTokens].
 enum CatalogCardLayout {
   /// Classic 2:3 vertical posters.
   poster,
 
-  /// Wide 16:9 backdrop cards (Infuse / MUBI style).
+  /// Wide 16:9 backdrop cards.
   landscape,
 
   /// 16:9 backdrop cards for Continue Watching and 2:3 posters for catalog rows.
   mixedContinueLandscape,
 }
 
-/// Preset-specific design & layout tokens exposed through [ThemeData.extension].
+/// Design & layout tokens exposed through [ThemeData.extension].
 final class CinematexThemeTokens extends ThemeExtension<CinematexThemeTokens> {
   const CinematexThemeTokens({
     required this.preset,
@@ -68,7 +80,7 @@ final class CinematexThemeTokens extends ThemeExtension<CinematexThemeTokens> {
   final Color progressTrackColor;
   final Color progressFillColor;
 
-  /// Global layout properties that differentiate each theme preset structurally.
+  /// Global layout properties for the Android TV interface.
   final CatalogCardLayout cardLayout;
   final double heroHeight;
   final bool heroFullBleed;
@@ -92,15 +104,15 @@ final class CinematexThemeTokens extends ThemeExtension<CinematexThemeTokens> {
   /// Recommended card width matching the active [cardLayout].
   double cardWidth({bool isContinueWatching = false}) {
     if (useLandscapeCards(isContinueWatching: isContinueWatching)) {
-      return preset == AppThemePreset.mubi ? 280 : 260;
+      return 260;
     }
-    return preset == AppThemePreset.plex ? 150 : 156;
+    return 156;
   }
 
   /// Retrieves [CinematexThemeTokens] from the current [ThemeData].
   static CinematexThemeTokens of(BuildContext context) {
     return Theme.of(context).extension<CinematexThemeTokens>() ??
-        _tokensFor(AppThemePreset.netflix);
+        _tokensFor(AppThemePreset.blue);
   }
 
   @override
@@ -190,207 +202,20 @@ final class CinematexThemeTokens extends ThemeExtension<CinematexThemeTokens> {
   }
 }
 
-/// Builds a complete Material 3 [ThemeData] for the selected [AppThemePreset].
+/// Builds the Android TV Material 3 [ThemeData] tinted with [preset].
 ThemeData buildCinematexTheme(AppThemePreset preset) {
   final tokens = _tokensFor(preset);
-
-  return switch (preset) {
-    AppThemePreset.infuse => _buildDarkTheme(
-      tokens: tokens,
-      scaffoldBg: const Color(0xFF000000),
-      surface: const Color(0xFF0E0E10),
-      surfaceContainer: const Color(0xFF17171B),
-      primary: const Color(0xFFFFFFFF),
-      onPrimary: const Color(0xFF000000),
-      secondary: const Color(0xFF8E8E93),
-    ),
-    AppThemePreset.netflix => _buildDarkTheme(
-      tokens: tokens,
-      scaffoldBg: const Color(0xFF0B0B0E),
-      surface: const Color(0xFF141419),
-      surfaceContainer: const Color(0xFF1D1D24),
-      primary: const Color(0xFFE50914),
-      onPrimary: const Color(0xFFFFFFFF),
-      secondary: const Color(0xFFB3B3B3),
-    ),
-    AppThemePreset.plex => _buildDarkTheme(
-      tokens: tokens,
-      scaffoldBg: const Color(0xFF121417),
-      surface: const Color(0xFF1A1D22),
-      surfaceContainer: const Color(0xFF23272E),
-      primary: const Color(0xFFE5A00D),
-      onPrimary: const Color(0xFF121417),
-      secondary: const Color(0xFFCC7B19),
-    ),
-    AppThemePreset.mubi => _buildDarkTheme(
-      tokens: tokens,
-      scaffoldBg: const Color(0xFF08080A),
-      surface: const Color(0xFF111216),
-      surfaceContainer: const Color(0xFF191B21),
-      primary: const Color(0xFF00D4AA),
-      onPrimary: const Color(0xFF061512),
-      secondary: const Color(0xFF4EA8DE),
-    ),
-    AppThemePreset.googleTv => _buildGoogleTvTheme(tokens),
-  };
-}
-
-CinematexThemeTokens _tokensFor(AppThemePreset preset) {
-  return switch (preset) {
-    AppThemePreset.infuse => const CinematexThemeTokens(
-      preset: AppThemePreset.infuse,
-      cardRadius: 16,
-      focusColor: Color(0xFFFFFFFF),
-      focusBorderWidth: 2.0,
-      heroScrimBottom: Color(0xFF000000),
-      glassSurface: Color(0xB818181C),
-      progressTrackColor: Color(0x4DFFFFFF),
-      progressFillColor: Color(0xFFFFFFFF),
-      cardLayout: CatalogCardLayout.landscape,
-      heroHeight: 320,
-      heroFullBleed: false,
-      heroCentered: true,
-      heroShowPosterThumb: false,
-      sectionSpacing: 28,
-      sectionHeaderUppercase: false,
-      showSectionCounts: false,
-      showRailDivider: false,
-      railExtendedBreakpoint: 1280,
-    ),
-    AppThemePreset.netflix => const CinematexThemeTokens(
-      preset: AppThemePreset.netflix,
-      cardRadius: 8,
-      focusColor: Color(0xFFE50914),
-      focusBorderWidth: 2.6,
-      heroScrimBottom: Color(0xFF0B0B0E),
-      glassSurface: Color(0xCC141419),
-      progressTrackColor: Color(0x4DFFFFFF),
-      progressFillColor: Color(0xFFE50914),
-      cardLayout: CatalogCardLayout.poster,
-      heroHeight: 300,
-      heroFullBleed: true,
-      heroCentered: false,
-      heroShowPosterThumb: false,
-      sectionSpacing: 20,
-      sectionHeaderUppercase: false,
-      showSectionCounts: false,
-      showRailDivider: false,
-      railExtendedBreakpoint: 1280,
-    ),
-    AppThemePreset.plex => const CinematexThemeTokens(
-      preset: AppThemePreset.plex,
-      cardRadius: 12,
-      focusColor: Color(0xFFE5A00D),
-      focusBorderWidth: 2.4,
-      heroScrimBottom: Color(0xFF121417),
-      glassSurface: Color(0xCC1E2228),
-      progressTrackColor: Color(0x4DFFFFFF),
-      progressFillColor: Color(0xFFE5A00D),
-      cardLayout: CatalogCardLayout.poster,
-      heroHeight: 220,
-      heroFullBleed: false,
-      heroCentered: false,
-      heroShowPosterThumb: true,
-      sectionSpacing: 24,
-      sectionHeaderUppercase: false,
-      showSectionCounts: true,
-      showRailDivider: true,
-      railExtendedBreakpoint: 1280,
-    ),
-    AppThemePreset.mubi => const CinematexThemeTokens(
-      preset: AppThemePreset.mubi,
-      cardRadius: 4,
-      focusColor: Color(0xFF00D4AA),
-      focusBorderWidth: 2.0,
-      heroScrimBottom: Color(0xFF08080A),
-      glassSurface: Color(0xD9111216),
-      progressTrackColor: Color(0x40FFFFFF),
-      progressFillColor: Color(0xFF00D4AA),
-      cardLayout: CatalogCardLayout.landscape,
-      heroHeight: 280,
-      heroFullBleed: true,
-      heroCentered: false,
-      heroShowPosterThumb: false,
-      sectionSpacing: 32,
-      sectionHeaderUppercase: true,
-      showSectionCounts: false,
-      showRailDivider: true,
-      railExtendedBreakpoint: 1200,
-    ),
-    AppThemePreset.googleTv => const CinematexThemeTokens(
-      preset: AppThemePreset.googleTv,
-      cardRadius: 14,
-      focusColor: Color(0xFF8AB4F8),
-      focusBorderWidth: 2.4,
-      heroScrimBottom: Color(0xFF111318),
-      glassSurface: Color(0xCC1D2027),
-      progressTrackColor: Color(0x4DFFFFFF),
-      progressFillColor: Color(0xFF8AB4F8),
-      cardLayout: CatalogCardLayout.mixedContinueLandscape,
-      heroHeight: 250,
-      heroFullBleed: false,
-      heroCentered: false,
-      heroShowPosterThumb: false,
-      sectionSpacing: 24,
-      sectionHeaderUppercase: false,
-      showSectionCounts: false,
-      showRailDivider: false,
-      railExtendedBreakpoint: 1100,
-    ),
-  };
-}
-
-ThemeData _buildDarkTheme({
-  required CinematexThemeTokens tokens,
-  required Color scaffoldBg,
-  required Color surface,
-  required Color surfaceContainer,
-  required Color primary,
-  required Color onPrimary,
-  required Color secondary,
-}) {
   final baseScheme = ColorScheme.fromSeed(
-    seedColor: primary,
+    seedColor: preset.accentColor,
     brightness: Brightness.dark,
   );
-  final colorScheme = baseScheme.copyWith(
-    primary: primary,
-    onPrimary: onPrimary,
-    secondary: secondary,
-    surface: surface,
-    surfaceContainerHigh: surfaceContainer,
-  );
+  final colorScheme = preset == AppThemePreset.white
+      ? baseScheme.copyWith(
+          primary: const Color(0xFFFFFFFF),
+          onPrimary: const Color(0xFF000000),
+        )
+      : baseScheme;
 
-  return ThemeData(
-    useMaterial3: true,
-    brightness: Brightness.dark,
-    colorScheme: colorScheme,
-    scaffoldBackgroundColor: scaffoldBg,
-    cardTheme: CardThemeData(
-      color: surfaceContainer,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(tokens.cardRadius),
-      ),
-    ),
-    navigationRailTheme: NavigationRailThemeData(
-      backgroundColor: surface,
-      indicatorColor: primary.withValues(alpha: 0.2),
-      selectedIconTheme: IconThemeData(color: primary),
-      minExtendedWidth: 184,
-    ),
-    navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: surface,
-      indicatorColor: primary.withValues(alpha: 0.2),
-    ),
-    extensions: [tokens],
-  );
-}
-
-ThemeData _buildGoogleTvTheme(CinematexThemeTokens tokens) {
-  final colorScheme = ColorScheme.fromSeed(
-    seedColor: const Color(0xFF8AB4F8),
-    brightness: Brightness.dark,
-  );
   return ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
@@ -403,5 +228,28 @@ ThemeData _buildGoogleTvTheme(CinematexThemeTokens tokens) {
     ),
     navigationRailTheme: const NavigationRailThemeData(minExtendedWidth: 184),
     extensions: [tokens],
+  );
+}
+
+CinematexThemeTokens _tokensFor(AppThemePreset preset) {
+  return CinematexThemeTokens(
+    preset: preset,
+    cardRadius: 14,
+    focusColor: preset.accentColor,
+    focusBorderWidth: 2.4,
+    heroScrimBottom: const Color(0xFF111318),
+    glassSurface: const Color(0xCC1D2027),
+    progressTrackColor: const Color(0x4DFFFFFF),
+    progressFillColor: preset.accentColor,
+    cardLayout: CatalogCardLayout.mixedContinueLandscape,
+    heroHeight: 250,
+    heroFullBleed: false,
+    heroCentered: false,
+    heroShowPosterThumb: false,
+    sectionSpacing: 24,
+    sectionHeaderUppercase: false,
+    showSectionCounts: false,
+    showRailDivider: false,
+    railExtendedBreakpoint: 1100,
   );
 }
